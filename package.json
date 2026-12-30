@@ -1,0 +1,20 @@
+{
+	"name": "drammy-the-emmy",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "A whack-a-colleague game for Linux (and any browser)",
+	"scripts": {
+		"voices": "bun tools/make-voices.ts",
+		"build": "bun tools/build.ts",
+		"play": "./play.sh"
+	},
+	"devDependencies": {
+		"@fontsource/jersey-10": "^6.0.1",
+		"@fontsource/vt323": "^6.0.2",
+		"@types/three": "^0.188.0",
+		"playwright-core": "^1.66.1",
+		"three": "^0.188.0",
+		"typescript": "^7.1.2"
+	}
+}
