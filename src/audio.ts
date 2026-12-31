@@ -147,6 +147,49 @@ export class Audio {
 	power() { this.tone(60, 900, 0.5, 0.09, 'sawtooth'); this.hiss(200, 6000, 0.7, 0.5, 0.13); this.tone(1047, 1047, 0.6, 0.1, 'triangle', 0.55); this.tone(1568, 1568, 0.9, 0.1, 'triangle', 0.7); }
 	fanfare() { [523, 523, 523, 698, 659, 698, 880].forEach((f, i) => { const at = [0, 0.13, 0.26, 0.4, 0.62, 0.76, 0.9][i]; this.tone(f, f, i === 6 ? 0.9 : 0.18, 0.15, 'square', at); this.tone(f / 2, f / 2, i === 6 ? 0.9 : 0.18, 0.15, 'triangle', at); }); }
 	burnout() { [392, 370, 349, 311].forEach((f, i) => this.tone(f, i === 3 ? f * 0.8 : f, i === 3 ? 1.1 : 0.3, 0.17, 'sawtooth', i * 0.32)); }
+	/* ------------------------------------------------------------- trouble */
+
+	private loops = new Map<string, GainNode>();
+	/** Sounds that go on until told otherwise. Volume 0 is silence. */
+	loop(kind: 'fire' | 'foam' | 'gas', vol: number) {
+		if (!this.ctx) return;
+		const c = this.ctx;
+		let g = this.loops.get(kind);
+		if (!g) {
+			if (vol <= 0) return;
+			g = c.createGain();
+			g.gain.value = 0;
+			const s = c.createBufferSource(), f = c.createBiquadFilter();
+			s.buffer = this.noise; s.loop = true;
+			[f.type, f.frequency.value, f.Q.value] = { fire: ['lowpass', 520, 0.4] as const, foam: ['highpass', 1500, 0.5] as const, gas: ['bandpass', 5200, 0.9] as const }[kind];
+			s.connect(f).connect(g).connect(this.sfx);
+			s.start(0, Math.random());
+			this.loops.set(kind, g);
+		}
+		g.gain.setTargetAtTime(vol, c.currentTime, 0.05);
+	}
+	crackle(pan: number, vol: number) { this.hiss(rand(1400, 4200), rand(700, 1500), 2.5, rand(0.012, 0.04), vol, 'bandpass', 0, pan); }
+	/** Smoke detector. Three beeps, then a rest. */
+	alarm() { for (let i = 0; i < 3; i++) this.tone(2850, 2850, 0.13, 0.1, 'square', i * 0.24, 0.2); }
+	whoof(pan = 0) { this.hiss(240, 1100, 0.6, 0.4, 0.8, 'lowpass', 0, pan); this.tone(90, 42, 0.35, 0.6, 'sine', 0, pan); }
+	squeak(pan = 0, vol = 0.12) { const f = rand(2300, 3100); this.tone(f, f * 1.35, 0.06, vol, 'triangle', 0, pan); this.tone(f * 1.2, f * 0.85, 0.09, vol, 'triangle', 0.08, pan); }
+	gnaw(pan = 0) { for (let i = 0; i < 4; i++) this.hiss(2600, 1500, 4, 0.025, 0.3, 'bandpass', i * 0.07, pan); }
+	cough(pan = 0) { for (let i = 0; i < 2; i++) { this.hiss(1900, 700, 1.6, 0.08, 0.3, 'bandpass', i * 0.17, pan); this.tone(1500, 900, 0.07, 0.1, 'sawtooth', i * 0.17, pan); } }
+	creak(pan = 0) { this.tone(130, 84, 0.42, 0.13, 'sawtooth', 0, pan); this.tone(171, 260, 0.3, 0.07, 'sawtooth', 0.16, pan); this.hiss(900, 500, 6, 0.3, 0.2, 'bandpass', 0.05, pan); }
+	nail(pan: number, step: number) { const f = 1750 + step * 260; this.tone(f, f * 0.98, 0.16, 0.3, 'triangle', 0, pan); this.tone(f * 2.4, f * 2.3, 0.07, 0.14, 'sine', 0, pan); this.thunk(pan); }
+	crash(pan = 0) { this.hiss(1500, 90, 0.6, 0.55, 1, 'lowpass', 0, pan); this.tone(95, 34, 0.4, 0.9, 'sine', 0, pan); for (let i = 1; i < 5; i++) this.tone(rand(180, 420), rand(90, 160), 0.07, 0.3 / i, 'triangle', i * 0.085, pan); }
+	grab(metal: boolean) { this.hiss(1200, 2200, 2, 0.07, 0.24); this.tone(metal ? 1150 : 420, metal ? 1080 : 300, metal ? 0.22 : 0.08, metal ? 0.12 : 0.2, 'triangle', 0.04); }
+
+	/* ------------------------------------------------ the very big customer */
+
+	stomp(vol: number) { this.tone(66, 27, 0.42, 1.1 * vol, 'sine'); this.hiss(260, 60, 0.7, 0.2, 0.7 * vol, 'lowpass'); }
+	drawer(open: boolean) { this.hiss(open ? 300 : 900, open ? 900 : 300, 1.4, 0.3, 0.34); this.thunk(0.2); }
+	boom() { this.hiss(5200, 120, 0.4, 0.5, 1.25, 'lowpass'); this.tone(170, 30, 0.42, 1.25, 'sine'); this.hiss(2600, 900, 0.8, 0.07, 0.8, 'highpass'); this.hiss(900, 160, 0.7, 0.9, 0.16, 'lowpass', 0.09); }
+	/** Open, two shells in, shut. Matches the reload animation. */
+	reload() { this.tone(520, 300, 0.05, 0.3, 'square'); this.hiss(2600, 1300, 2, 0.05, 0.4); for (const at of [0.42, 0.62]) { this.tone(300, 190, 0.05, 0.3, 'triangle', at); this.hiss(1700, 900, 3, 0.04, 0.3, 'bandpass', at); } this.tone(640, 380, 0.05, 0.34, 'square', 0.98); this.hiss(3000, 1200, 2, 0.06, 0.5, 'bandpass', 0.98); }
+	pop(pan = 0) { this.tone(260, 1150, 0.09, 0.5, 'sine', 0, pan); this.tone(900, 340, 0.12, 0.25, 'triangle', 0.07, pan); this.hiss(2400, 700, 1, 0.1, 0.4, 'bandpass', 0, pan); }
+	smash(pan = 0) { for (const f of [2100, 2870, 3540, 4300]) this.tone(f, f * 0.96, rand(0.1, 0.32), 0.12, 'sine', rand(0, 0.05), pan); this.hiss(5200, 1600, 0.8, 0.25, 0.6, 'bandpass', 0, pan); this.thunk(pan); }
+
 	clockTick() { this.tone(1500, 1400, 0.035, 0.16, 'square'); }
 
 	/** `bend` starts the clip at a higher rate and lets it sag, which turns "ow" into a proper yelp. */
@@ -197,13 +240,15 @@ export class Music {
 	private phrase: (number | null)[] = [];
 	private last = 3;
 	bpm = 118;
+	/** 0 to 1: the day gets hectic, and so does the tempo. */
+	rush = 0;
 	/** 0 = store music, 1 = deadline, 2 = the bosses are coming for your weekend. */
 	heat = 0;
 
 	constructor(private a: Audio) { }
 
 	start(bpm: number, heat: number) {
-		this.bpm = bpm; this.heat = heat;
+		this.bpm = bpm; this.heat = heat; this.rush = 0;
 		if (!this.playing) { this.playing = true; this.next = this.a.now + 0.08; this.step = 0; }
 	}
 	stop() { this.playing = false; }
@@ -215,7 +260,7 @@ export class Music {
 		if (this.next < now - 0.3) this.next = now + 0.05;
 		while (this.next < now + 0.14) {
 			this.play(this.step, this.next - now);
-			const s16 = 60 / this.bpm / 4;
+			const s16 = 60 / (this.bpm * (1 + this.rush * 0.2)) / 4;
 			this.next += this.step % 2 ? s16 * 0.94 : s16 * 1.06;
 			this.step = (this.step + 1) % 128;
 		}

@@ -5,6 +5,8 @@ import { HAMMERS } from './hammer.ts';
 import { SH, SW, type Ui } from './monitor.ts';
 import { OPTIONS } from './looks.ts';
 import { ACTS, BOSSES, EMMY, EVERYONE, type Act } from './people.ts';
+import { PARTS } from './showdown.ts';
+import { MISHAPS, type Mishap } from './trouble.ts';
 import { clamp } from './util.ts';
 
 export type Screen = 'menu' | 'week' | 'howto' | 'options' | 'hammers' | 'scores' | 'intro' | 'mail' | 'pause' | 'report' | 'ending' | 'name' | 'staff';
@@ -69,7 +71,7 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 			ui.text('Colleagues bring questions.', 34, 72, { size: 32, font: 'Jersey' });
 			let y = ui.para('Click them on the head before they reach your desk. Faster hits give more points, and hits without a miss build a combo. At your desk they eat your patience. No patience left means burnout.', 34, 98, 575);
 			y += 10;
-			const rows: [string, string][] = [['Mouse', 'Aim. Click to swing the hammer.'], ['1  2  3', 'Answer the email on the screen'], ['Space', 'Coffee: slows everyone down'], ['P / Esc', 'Pause'], ['M', 'Music on or off'], ['F', 'Full screen']];
+			const rows: [string, string][] = [['Mouse', 'Click: hit, or pick up a tool. Hold: spray.'], ['1  2  3', 'Answer the email on the screen'], ['Space', 'Coffee: slows everyone down'], ['P / Esc', 'Pause'], ['M', 'Music on or off'], ['F', 'Full screen']];
 			rows.forEach(([k, v], i) => { ui.bevel(34, y + i * 34 - 6, 104, 29, false, '#f2efe2'); ui.text(k, 86, y + i * 34 + 16, { size: 23, font: 'Jersey', align: 'center' }); ui.text(v, 154, y + i * 34 + 16, { size: 26 }); });
 		} else if (p === 1) {
 			EVERYONE.slice(1).forEach((q, i) => {
@@ -80,6 +82,16 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 				if (q.boss) ui.text('Boss', x + 82, y + 60, { size: 22, color: '#a01c10' });
 				ui.regions.push({ id, x, y, w: 144, h: 84, act: () => app.editPerson(q.id) });
 			});
+		} else if (p === 3) {
+			ui.text('Things go wrong. Use the right tool.', 30, 62, { size: 30, font: 'Jersey' });
+			(Object.keys(MISHAPS) as Mishap[]).forEach((id, i) => {
+				const q = MISHAPS[id], y = 72 + i * 107;
+				ui.bevel(26, y, 588, 102, true, '#f6f4ea');
+				app.portrait(ui.x, `thing-${id}`, 36, y + 10, 82, 82);
+				ui.text(q.name, 134, y + 30, { size: 28, font: 'Jersey', color: '#a01c10' });
+				ui.para(q.use, 134, y + 52, 366, { size: 23, lh: 20 });
+				app.portrait(ui.x, `thing-${q.tool}`, 520, y + 10, 82, 82);
+			});
 		} else {
 			(Object.keys(ACTS) as Act[]).forEach((id, i) => {
 				const q = ACTS[id], c = i % 2, r = Math.floor(i / 2), x = 26 + c * 296, y = 42 + r * 88;
@@ -89,7 +101,7 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 				ui.para(q.tip, x + 86, y + 49, 200, { size: 22, lh: 19 });
 			});
 		}
-		ui.button('page', 304, 398, 150, 38, ['Who is who', 'Who does what', 'Controls'][p], () => { app.howPage = (p + 1) % 3; });
+		ui.button('page', 270, 398, 184, 38, ['Who is who', 'Who does what', 'What goes wrong', 'Controls'][p], () => { app.howPage = (p + 1) % 4; });
 		ui.button('back', 466, 398, 146, 38, 'Back', () => app.go('menu'));
 		ui.taskbar(app.wallClock());
 	},
@@ -150,12 +162,13 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 		let y = ui.para(d.memo, 64, 134, 516, { size: 27, lh: 24 }) - 2;
 		ui.text(app.day ? 'New today:' : 'Expected visitors:', 64, y + 8, { font: 'Jersey', size: 26, color: '#a01c10' });
 		y += 17;
+		const each = Math.min(78, (392 - y) / d.news.length);
 		d.news.forEach((n, i) => {
-			const q = ACTS[n], yy = y + i * 78;
-			ui.bevel(64, yy, 512, 73, true, q.friendly ? '#ffd9cf' : '#f6f4ea');
-			app.portrait(ui.x, `act-${n}`, 70, yy + 6, 61, 61);
-			ui.text(q.name, 148, yy + 32, { font: 'Jersey', size: 27, color: q.friendly ? '#a01c10' : '#111' });
-			ui.text(q.tip, 148, yy + 58, { size: 26 });
+			const bad = n in MISHAPS, q = bad ? MISHAPS[n as Mishap] : ACTS[n as Act], yy = y + i * each, h = each - 5, red = !bad && ACTS[n as Act].friendly;
+			ui.bevel(64, yy, 512, h, true, red ? '#ffd9cf' : bad ? '#fff0b8' : '#f6f4ea');
+			app.portrait(ui.x, `${bad ? 'thing' : 'act'}-${n}`, 70, yy + 6, h - 12, h - 12);
+			ui.text(q.name, 74 + h, yy + h * 0.44, { font: 'Jersey', size: Math.min(27, h * 0.46), color: red ? '#a01c10' : '#111' });
+			ui.text(q.tip, 74 + h, yy + h * 0.84, { size: Math.min(26, h * 0.46) });
 		});
 		ui.button('go', 384, 396, 194, 40, 'Clock in', () => app.startDay(app.day), { font: 'Jersey', size: 28, fill: '#ffe08a' });
 		ui.button('back', 62, 396, 120, 40, 'Back', () => app.go(app.save.unlocked ? 'week' : 'menu'));
@@ -180,11 +193,11 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 		const r = app.report!;
 		if (r.overtime) return overtimeReport(ui, app, r);
 		const d = DAYS[r.day];
-		ui.window(40, 14, 560, 428, r.won ? `Tidrapport: ${d.name}` : 'Sick note', r.won ? '#0a2a86' : '#7a140c', r.won ? '#3f84cf' : '#d0584a');
-		ui.text(r.won ? `${d.name} survived` : 'BURNOUT', 64, 82, { size: 42, font: 'Jersey', color: r.won ? '#111' : '#a01c10' });
-		if (!r.won) ui.text(`You lasted until ${app.game.clock}.`, 64, 108);
+		ui.window(40, 14, 560, 428, r.won ? `Tidrapport: ${d.name}` : { nerves: 'Sick note', fire: 'Insurance claim', customer: 'Refund approved' }[r.cause], r.won ? '#0a2a86' : '#7a140c', r.won ? '#3f84cf' : '#d0584a');
+		ui.text(r.won ? 'Hemmy!' : { nerves: 'BURNOUT', fire: 'BURNED OUT', customer: 'REFUNDED' }[r.cause], 64, 82, { size: 42, font: 'Jersey', color: r.won ? '#111' : '#a01c10' });
+		ui.text(r.won ? `${d.name} is done. Go home.` : { nerves: `You lasted until ${app.game.clock}.`, fire: `So is the store, since ${app.game.clock}.`, customer: 'The customer took everything.' }[r.cause], 64, 108);
 		const rows = statRows(r);
-		rows.forEach(([k, v], i) => { const y = 136 + i * 31; ui.text(k, 64, y); ui.text(v, 370, y, { align: 'right' }); });
+		rows.forEach(([k, v], i) => { const y = 136 + i * (rows.length > 7 ? 28 : 31); ui.text(k, 64, y); ui.text(v, 370, y, { align: 'right' }); });
 		ui.text('Score', 64, 372, { font: 'Jersey', size: 34 }); ui.text(String(r.score), 370, 372, { font: 'Jersey', size: 34, align: 'right', color: '#a01c10' });
 		// The stamp.
 		const x = ui.x, [word, col] = GRADE[r.grade];
@@ -210,13 +223,13 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 		ui.wordArt('TREVLIG HELG!', SW / 2, 122, 66, -0.1, 6);
 		ui.text('This certifies that', SW / 2, 160, { align: 'center' });
 		ui.text(app.save.name, SW / 2, 200, { align: 'center', font: 'Jersey', size: 44, color: '#0a2a86' });
-		ui.para('has answered email for five whole days, defended the weekend, and given the entire store a headache.', 84, 230, 480, { size: 27 });
+		ui.para('has answered email for five whole days, defended the weekend, and closed the biggest complaint in the history of the store.', 84, 230, 480, { size: 27 });
 		ui.text(`Friday: ${r.score}`, 90, 330, { font: 'Jersey', size: 28 });
 		ui.text(`Whole week: ${app.save.best.reduce((a, b) => a + b, 0)}`, 90, 360, { font: 'Jersey', size: 28, color: '#a01c10' });
-		BOSSES.forEach((q, i) => { app.portrait(x, `${q.id}-hurt`, 398 + i * 92, 262, 78, 78); ui.text(q.name, 437 + i * 92, 359, { size: 22, align: 'center' }); });
+		[...BOSSES.map(q => [`${q.id}-hurt`, q.name]), ['thing-customer', 'Customer']].forEach(([key, name], i) => { app.portrait(x, key, 332 + i * 86, 290, 62, 62); ui.text(name, 363 + i * 86, 368, { size: 21, align: 'center' }); });
 		ui.button('report', 42, 396, 190, 38, 'See time report', () => app.go('report'));
 		ui.button('menu', 408, 396, 190, 38, 'Go home', () => app.go('menu'), { font: 'Jersey', size: 26, fill: '#ffe08a' });
-		ui.taskbar('16:59');
+		ui.taskbar('17:00');
 	},
 
 	staff(ui, app) {
@@ -262,13 +275,14 @@ function statRows(r: Report): [string, string][] {
 		['Longest combo', String(r.maxCombo)],
 		['Email answered', r.quota ? `${r.mails} of ${r.quota}` : String(r.mails)],
 		['HR complaints', String(r.complaints)],
+		...(r.day || r.overtime ? [['Rats, planks, fires', `${r.rats}, ${r.planks}, ${r.fires}`] as [string, string]] : []),
 	];
 }
 
 function overtimeReport(ui: Ui, app: App, r: Report) {
-	ui.window(40, 14, 560, 428, 'Overtime: carried out by paramedics', '#7a140c', '#d0584a');
+	ui.window(40, 14, 560, 428, `Overtime: carried out by ${{ nerves: 'paramedics', fire: 'the fire brigade', customer: 'a customer' }[r.cause]}`, '#7a140c', '#d0584a');
 	ui.text(`You held out until ${app.game.clock}`, 64, 84, { font: 'Jersey', size: 34 });
-	statRows(r).forEach(([k, v], i) => { ui.text(k, 64, 122 + i * 31); ui.text(v, 370, 122 + i * 31, { align: 'right' }); });
+	statRows(r).forEach(([k, v], i) => { ui.text(k, 64, 118 + i * 28); ui.text(v, 370, 118 + i * 28, { align: 'right' }); });
 	ui.text('Score', 64, 362, { font: 'Jersey', size: 38 }); ui.text(String(r.score), 370, 362, { font: 'Jersey', size: 38, align: 'right', color: '#a01c10' });
 	ui.text('TOP', 404, 122, { font: 'Jersey', size: 26, color: '#a01c10' });
 	app.save.overtime.slice(0, 6).forEach((s, i) => { const mine = i === app.rank; ui.text(s.name.slice(0, 10), 404, 152 + i * 31, { size: 23, color: mine ? '#a01c10' : '#111' }); ui.text(String(s.score), 584, 152 + i * 31, { size: 23, align: 'right', color: mine ? '#a01c10' : '#555' }); });
@@ -277,7 +291,37 @@ function overtimeReport(ui: Ui, app: App, r: Report) {
 	ui.taskbar(app.game.clock);
 }
 
+/** 16:59: the ticket on the screen is standing in the room. */
+function complaint(ui: Ui, g: Game) {
+	const s = g.showdown, x = ui.x, t = performance.now() / 1000, loud = s.phase === 'drawer' && Math.floor(t * 1.5) % 2 === 0;
+	ui.window(4, 4, 632, 438, 'Customer Service 97 - Complaint #1', '#7a140c', '#d0584a');
+	ui.bevel(12, 38, 250, 396, true, '#14202c');
+	// Whatever matters sits at the top: during the fight you look over the screen, not at it.
+	const col = (p: keyof typeof PARTS) => { const k = s.hp[p] / PARTS[p].hp; return k <= 0 ? '' : k > 0.7 ? '#7fe08a' : k > 0.4 ? '#ffd23a' : '#ff6a4a'; };
+	const part = (p: keyof typeof PARTS, px: number, py: number, w: number, h: number) => {
+		const c = col(p);
+		if (c) { x.fillStyle = c; x.fillRect(px, py, w, h); ui.text(String(s.hp[p]), px + w / 2, py + h / 2 + 10, { size: 32, font: 'Jersey', align: 'center', color: '#14202c' }); }
+		else { x.strokeStyle = '#4a6076'; x.lineWidth = 2; x.setLineDash([5, 5]); x.strokeRect(px + 1, py + 1, w - 2, h - 2); x.setLineDash([]); }
+	};
+	const hidden = s.phase === 'quiet';
+	if (!hidden) {
+		part('head', 108, 46, 58, 48); part('armL', 40, 102, 38, 82); part('armR', 196, 102, 38, 82); part('legL', 88, 196, 46, 84); part('legR', 140, 196, 46, 84);
+		x.fillStyle = '#4a6076'; x.fillRect(86, 100, 102, 90); ui.text('XXXXL', 137, 155, { size: 30, font: 'Jersey', align: 'center', color: '#14202c' });
+	} else ui.text('?', 137, 290, { size: 190, font: 'Jersey', align: 'center', color: '#2c4258' });
+	const say = (head: string, body: string, color = '#111') => { ui.text(head, 280, 84, { size: 40, font: 'Jersey', color }); ui.para(body, 280, 116, 340, { size: 29 }); };
+	if (hidden) say('16:59', 'One new customer in the queue. Size: does not fit on the screen.');
+	else if (s.phase === 'burst') say('No appointment', 'Reason for visit: refund. Receipt: none. Door: none, any more.', '#a01c10');
+	else if (s.phase === 'drawer') { if (loud) { x.fillStyle = '#ffd23a'; x.fillRect(272, 44, 356, 50); } say('EMERGENCY ROUTINE', '1. Open the drawer.\n2. Take what is in it.\n3. Do not tell HR.', '#a01c10'); }
+	else if (s.phase === 'fight') {
+		say('Case is open', 'Arms first: they protect the head. No legs, no speed.');
+		for (let i = 0; i < 2; i++) { const on = i < g.tools.shells && !g.tools.reloading; x.fillStyle = on ? '#c8281e' : '#a9a9a9'; x.fillRect(284 + i * 46, 212, 32, 52); x.fillStyle = on ? '#e0a92e' : '#8d8d8d'; x.fillRect(284 + i * 46, 252, 32, 14); }
+		ui.text(g.tools.reloading ? 'Loading...' : g.tools.shells > 1 ? '2 shells' : '1 shell', 388, 250, { size: 32, color: g.tools.reloading ? '#a01c10' : '#111' });
+	} else say('Case closed', 'Customer satisfaction: gone.', '#1f7a3a');
+	ui.taskbar(g.clock, g.overtime ? 'Overtime' : g.day.name);
+}
+
 function mail(ui: Ui, g: Game, app: App) {
+	if (g.showdown.active) return complaint(ui, g);
 	const n = g.inbox.length, fb = g.feedback, x = ui.x, m = g.inbox[0];
 	ui.window(4, 4, 632, 438, `DrämMail 97 - Inbox (${n})`, g.watched ? '#7a140c' : '#0a2a86', g.watched ? '#d0584a' : '#3f84cf');
 	// One envelope per waiting email.

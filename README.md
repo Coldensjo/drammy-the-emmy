@@ -17,7 +17,7 @@ The whole game is one file, `dist/drammy.html`. It needs no server and no intern
 
 | Key | What it does |
 | --- | --- |
-| Mouse | Aim, click to swing the hammer |
+| Mouse | Aim. Click to swing the hammer, or to pick up another tool. Hold to spray |
 | 1 2 3 | Answer the email on the screen (or click the answer) |
 | Space | Coffee: slows everyone down, when the cup is full |
 | P / Esc | Pause |
@@ -27,8 +27,26 @@ The whole game is one file, `dist/drammy.html`. It needs no server and no intern
 - Faster hits give more points. Hits without a miss build a combo, up to four times the points.
 - Colleagues who reach your desk eat your patience. At zero you burn out.
 - Do not hit anyone carrying buns. Do not hit the bosses, Nerko and Tuka, and do not hit anyone while they are looking. Friday at 16:45 is different.
-- The work week runs Monday to Friday, with a grade per day. Overtime is endless and keeps high scores.
+- Every day adds something, and every day gets busier as it goes on. A finished day says *Hemmy!*
+- The work week runs Monday to Friday, with a grade per day. Overtime is endless, keeps getting worse and keeps high scores.
 - New hammers unlock as you finish days.
+
+## When things go wrong
+
+![A rat on the monitor, a fire on the shelf and a loose plank](screenshots/trouble.png)
+
+The tools are on and next to your desk. Click one to pick it up, and it swaps places with the one in your hand. An arrow points at the one you need.
+
+| From | Trouble | Tool | If you leave it |
+| --- | --- | --- | --- |
+| Tuesday | Rats | Rat spray | They chew the monitor cable, drink your coffee and eat your patience |
+| Wednesday | Loose planks | Hammer | They fall, and leave a hole that more rats come out of |
+| Thursday | Fire | Extinguisher | It spreads. If the whole room burns, the day is over |
+| Friday | All of it | All of them | |
+
+Friday ends with a very large customer. What you need for that one is in the drawer.
+
+![The customer loses an arm in a cloud of receipts](screenshots/customer.png)
 
 ## Staff photos
 
@@ -58,6 +76,10 @@ bun tools/make-voices.ts  # only after changing spoken lines; needs espeak-ng an
 | Emails and answers | `src/emails.ts` |
 | Days, difficulty, scoring | `src/game.ts` (`DAYS`, `OVERTIME`) |
 | Hammers | `src/hammer.ts` |
+| The other tools | `src/tools.ts` |
+| Rats, planks and fire | `src/trouble.ts` |
+| The customer | `src/showdown.ts` |
+| Flames, smoke, foam and receipts | `src/cloud.ts` |
 | Back office, desk and doors | `src/office.ts` |
 | Menus on the monitor | `src/screens.ts` |
 

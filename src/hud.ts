@@ -133,6 +133,7 @@ export class Hud {
 	}
 
 	bubble(who: object, name: string, text: string, at: () => THREE.Vector3, secs: number, kind = '') {
+		if (this.root.hidden) return;
 		this.unbubble(who);
 		const e = el('div', `bubble ${kind}`, this.layer);
 		el('b', '', e, name);
@@ -143,6 +144,7 @@ export class Hud {
 	unbubble(who: object) { this.bubbles.get(who)?.e.remove(); this.bubbles.delete(who); }
 
 	pop(text: string, sub: string, p: THREE.Vector3, cam: THREE.Camera, kind = '') {
+		if (this.root.hidden) return;
 		const v = p.clone().project(cam), e = el('div', `pop ${kind}`, this.layer);
 		el('b', '', e, text).dataset.t = text;
 		if (sub) el('span', '', e, sub);
@@ -152,7 +154,17 @@ export class Hud {
 		setTimeout(() => e.remove(), 1000);
 	}
 
+	/** Right across the room. For when the day is done. */
+	shout(text: string, sub: string) {
+		const e = el('div', 'pop shout', this.layer);
+		el('b', '', e, text).dataset.t = text;
+		el('span', '', e, sub);
+		setTimeout(() => e.remove(), 2600);
+		this.announce(`${text} ${sub}`);
+	}
+
 	banner(text: string, secs: number, kind = '') {
+		if (this.root.hidden) return;
 		this.bannerEl.textContent = text;
 		this.bannerEl.className = `banner on ${kind}`;
 		this.bannerLeft = secs;

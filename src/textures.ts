@@ -360,6 +360,31 @@ export function torsoTexture(l: Look, name: string, seed: number): THREE.CanvasT
 	});
 }
 
+/** Bought at the airport in 1998 and worn ever since. */
+export function holidayTexture(seed: number, front: boolean): THREE.CanvasTexture {
+	return painted(256, 128, (x, w, h) => {
+		const r = rng(seed);
+		x.fillStyle = '#d9512c'; x.fillRect(0, 0, w, h);
+		for (let i = 0; i < 46; i++) {
+			const px = r() * w, py = r() * h, k = 6 + r() * 7;
+			x.save(); x.translate(px, py); x.rotate(r() * 6.3);
+			if (i % 3) { x.fillStyle = ['#2f8a5a', '#1f6a4a', '#7ab84a'][i % 4 % 3]; for (let j = -3; j <= 3; j++) { x.save(); x.rotate(j * 0.42); x.beginPath(); x.ellipse(0, -k * 0.8, 1.9, k, 0, 0, 7); x.fill(); x.restore(); } }
+			else { x.fillStyle = i % 2 ? '#ffe9b0' : '#ffd23a'; for (let j = 0; j < 5; j++) { x.save(); x.rotate(j * 1.257); x.beginPath(); x.ellipse(0, -k * 0.55, k * 0.3, k * 0.5, 0, 0, 7); x.fill(); x.restore(); } x.fillStyle = '#a8301a'; x.beginPath(); x.arc(0, 0, k * 0.2, 0, 7); x.fill(); }
+			x.restore();
+		}
+		if (front) {
+			const cx = w / 2;
+			x.fillStyle = 'rgba(90,24,10,.55)'; x.fillRect(cx - 1, 10, 2, h);
+			for (let i = 0; i < 6; i++) { x.fillStyle = '#f7edd0'; x.beginPath(); x.arc(cx + 4, 22 + i * 18, 2.4, 0, 7); x.fill(); }
+			for (const s of [-1, 1]) { x.fillStyle = '#c23f1e'; x.strokeStyle = 'rgba(60,10,0,.6)'; x.beginPath(); x.moveTo(cx, 18); x.lineTo(cx + s * 9, 0); x.lineTo(cx + s * 27, 0); x.lineTo(cx + s * 20, 20); x.closePath(); x.fill(); x.stroke(); }
+			// The receipt was in here the whole time.
+			x.fillStyle = 'rgba(90,24,10,.5)'; x.strokeStyle = 'rgba(60,10,0,.7)'; x.fillRect(cx + 14, 38, 24, 22); x.strokeRect(cx + 14.5, 38.5, 23, 21);
+			x.fillStyle = '#f7f5ea'; x.fillRect(cx + 19, 28, 13, 14); x.fillStyle = '#777'; for (let i = 0; i < 4; i++) x.fillRect(cx + 21, 30 + i * 3, 9, 1);
+		}
+		grain(x, w, h, 18, seed);
+	});
+}
+
 export function clothTexture(color: string, seed: number): THREE.CanvasTexture {
 	return painted(64, 64, (x, w, h) => {
 		x.fillStyle = color; x.fillRect(0, 0, w, h);

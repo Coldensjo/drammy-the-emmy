@@ -56,6 +56,25 @@ export class Booth {
 		return cv;
 	}
 
+	/** A thing instead of a person. `from` is where the camera stands, seen from the middle of it. */
+	still(o: THREE.Object3D, middle: THREE.Vector3, from: THREE.Vector3, bg: string): HTMLCanvasElement {
+		const n = 96, r = this.renderer, rt = new THREE.WebGLRenderTarget(n, n), [cv, x] = canvas(n, n), img = x.createImageData(n, n), at = new THREE.Vector3(0.9, 1.2, -1.6), live = this.live?.body.root;
+		if (live) live.visible = false;
+		o.position.copy(at).sub(middle);
+		this.scene.add(o);
+		this.scene.background = new THREE.Color(bg);
+		this.cam.position.copy(at).add(from);
+		this.cam.lookAt(at);
+		r.setRenderTarget(rt); r.clear(); r.render(this.scene, this.cam);
+		this.read(rt, new Uint8Array(n * n * 4), img);
+		x.putImageData(img, 0, 0);
+		o.removeFromParent();
+		o.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
+		rt.dispose();
+		if (live) live.visible = true;
+		return cv;
+	}
+
 	/** A moving portrait for the editor. Pass a look when it changed. */
 	preview(dt: number, change?: { look: Look; name: string }): HTMLCanvasElement | undefined {
 		if (change) {

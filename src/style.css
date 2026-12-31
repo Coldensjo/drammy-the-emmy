@@ -54,6 +54,9 @@ html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; col
 .pop.meh b::after { background-image: linear-gradient(#fff, #b7c4d6 60%, #7f8ea6); }
 .pop.bad b::after { background-image: linear-gradient(#ffd0c0, #ff3a2a 55%, #8a0f12); }
 .pop.good b::after { background-image: linear-gradient(#f4ffd0, #7fd84a 55%, #1f7a3a); }
+.pop.shout { left: 50%; top: 56%; --tilt: -5deg; animation-duration: 2.6s; }
+.pop.shout b { font-size: min(24vh, 19vw); }
+.pop.shout span { margin-top: .35em; font-size: min(5.4vh, 5.4vw); }
 @keyframes pop {
 	0% { opacity: 0; scale: .3; }
 	10% { opacity: 1; scale: 1.18; }

@@ -3,17 +3,21 @@ import * as THREE from 'three';
 import { Audio } from './audio.ts';
 import { forget } from './body.ts';
 import { Booth, type Shot } from './booth.ts';
+import { Cloud } from './cloud.ts';
 import { DAYS, Game, type Report } from './game.ts';
-import { HAMMERS, Hammer } from './hammer.ts';
+import { HAMMERS, Hammer, hammerHead } from './hammer.ts';
 import { Hud } from './hud.ts';
 import { buildLook, complete, decode, encode, randomStyle, step, type Look, type Style } from './looks.ts';
 import { Monitor } from './monitor.ts';
 import { Office } from './office.ts';
 import { ACTS, BOSSES, EMMY, EVERYONE, asks, type Act, type Person } from './people.ts';
-import { View, type Quality } from './render.ts';
+import { View, retro, type Quality } from './render.ts';
 import { drawScreen, type Screen } from './screens.ts';
+import { CUSTOMER, CUSTOMER_NAME, cap } from './showdown.ts';
 import { load, store } from './storage.ts';
-import { canvas } from './textures.ts';
+import { T, canvas } from './textures.ts';
+import { Tools, can, extinguisher } from './tools.ts';
+import { buildRat } from './trouble.ts';
 import { clamp, damp, rand, smooth } from './util.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -29,6 +33,8 @@ export class App {
 	audio = new Audio();
 	office!: Office;
 	hammer = new Hammer();
+	cloud = new Cloud();
+	tools!: Tools;
 	monitor!: Monitor;
 	hud!: Hud;
 	game!: Game;
@@ -73,15 +79,17 @@ export class App {
 		this.monitor = new Monitor(this.view);
 		this.view.scene.add(this.monitor.group);
 		this.view.camera.add(this.hammer.group);
-		this.view.scene.add(this.view.camera);
+		this.view.scene.add(this.view.camera, this.cloud.mesh);
+		this.tools = new Tools(this.view.scene, this.view.camera, this.hammer, this.audio);
 		this.hud = new Hud(() => this.game.drinkCoffee(), () => this.pause());
-		this.game = new Game(this.view, this.office, this.hammer, this.audio, this.hud, this.monitor, this.save, id => this.look(id));
+		this.game = new Game(this.view, this.office, this.hammer, this.audio, this.hud, this.monitor, this.cloud, this.tools, this.save, id => this.look(id));
 		this.game.onEnd = r => this.end(r);
 		this.view.quality = this.save.quality;
 		this.setHammer(this.save.hammer, true);
 		this.booth = new Booth(this.view.renderer);
 		this.loadStyles();
 		this.photograph(EVERYONE.map(p => p.id));
+		this.queue.push(...['rat', 'plank', 'fire', 'hammer', 'foam', 'spray', 'customer'].map(k => `thing-${k}`));
 		this.makeCursors();
 		this.view.resize();
 		this.input();
@@ -127,6 +135,7 @@ export class App {
 
 	/** Poses, by portrait key. */
 	private shoot(key: string) {
+		if (key.startsWith('thing-')) { this.portraits.set(key, this.snapshot(key.slice(6))); return; }
 		const [id, pose] = key.split('-'), act = id === 'act' ? pose as Act : undefined, who = act ? MODELS[act] : id === 'you' ? EMMY.id : id;
 		const mood = (n: string): Shot => ({
 			bg: '#3a4a52', pose: b => {
@@ -140,6 +149,26 @@ export class App {
 			: id === 'you' ? mood(pose) : pose === 'hurt' ? { bg: '#8a6a4a', pose: b => { b.mood = 'hurt'; b.bonk(); } }
 				: { bg: person(id).boss ? '#a8574a' : id === EMMY.id ? '#4a86a8' : '#4a7078' };
 		this.portraits.set(key, this.booth.shoot(this.look(who), person(who).name, shot));
+	}
+
+	/** Tools and trouble. */
+	private snapshot(what: string): HTMLCanvasElement {
+		const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), upright = (o: THREE.Object3D, h: number, bg: string, turn: number) => { const g = new THREE.Group(); o.rotation.y = turn; g.add(o); return this.booth.still(g, V(0, h / 2, 0), V(0, h * 0.35, h * 2.6), bg); };
+		switch (what) {
+			case 'rat': { const g = new THREE.Group(), r = buildRat(); r.g.rotation.y = 0.75; r.shade.visible = false; g.add(r.g); return this.booth.still(g, V(0.01, 0.1, 0.02), V(0, 0.22, 0.95), '#8a6a4a'); }
+			case 'foam': return upright(extinguisher(), 0.4, '#4a7078', 0.7);
+			case 'spray': return upright(can(), 0.19, '#4a7078', 0.3);
+			case 'hammer': { const g = new THREE.Group(), stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.013, 0.34, 7), retro({ map: T.wood('#b8864e', 31) })), head = hammerHead(HAMMERS[0]); stick.position.y = -0.17; head.rotation.y = 1.2; g.add(stick, head); g.rotation.z = -0.7; return this.booth.still(g, V(0.04, -0.09, 0), V(0, 0.05, 0.95), '#4a7078'); }
+			case 'customer': return this.booth.shoot(CUSTOMER, CUSTOMER_NAME, { bg: '#a8574a', pose: b => { b.mood = 'dizzy'; b.head.add(cap()); } });
+		}
+		const [c, x] = canvas(96, 96);
+		x.fillStyle = what === 'fire' ? '#3a2a26' : '#6d7d78'; x.fillRect(0, 0, 96, 96);
+		if (what === 'fire') { this.cloud.sketch(x, 6, -4, 14, 60, 80); this.cloud.sketch(x, 11, 42, 22, 56, 72); this.cloud.sketch(x, 2, 14, -4, 70, 100); return c; }
+		const wood = T.wood('#d0ae80', 23).image as HTMLCanvasElement;
+		x.fillStyle = '#0c0a09'; x.beginPath(); [[40, 0], [58, 0], [54, 22], [61, 45], [53, 70], [57, 96], [42, 96], [46, 72], [38, 48], [44, 20]].forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.fill();
+		x.translate(46, 100); x.rotate(0.3); x.drawImage(wood, 0, 0, 24, 110, -13, -112, 26, 120); x.strokeStyle = '#6a4a28'; x.lineWidth = 2; x.strokeRect(-13, -112, 26, 130);
+		x.fillStyle = '#4a4f54'; for (const [a, b] of [[-6, -84], [5, -80], [-6, -18], [5, -18]]) { x.beginPath(); x.arc(a, b, 2.6, 0, 7); x.fill(); }
+		return c;
 	}
 
 	/** Queues every picture these people are in. One is taken per frame, so nothing stutters. */
@@ -270,7 +299,9 @@ export class App {
 	restart() { this.game.overtime ? this.startOvertime() : this.startDay(this.game.dayIndex); }
 
 	pause() {
+		this.tools.release();
 		if (!this.game.running || this.paused) return;
+		for (const k of ['fire', 'foam', 'gas'] as const) this.audio.loop(k, 0);
 		this.paused = true;
 		this.audio.music.stop();
 		this.screen = 'pause';
@@ -282,7 +313,8 @@ export class App {
 		this.paused = false;
 		this.screen = 'mail';
 		this.hud.show(true);
-		this.audio.music.start(this.audio.music.bpm, this.audio.music.heat);
+		const s = this.game.showdown.phase;
+		if (s === 'off' || s === 'fight') this.audio.music.start(this.audio.music.bpm, this.audio.music.heat);
 	}
 	quit() { this.paused = false; this.go('menu'); }
 
@@ -328,6 +360,7 @@ export class App {
 		const h = HAMMERS.find(k => k.id === id && this.save.unlocked >= k.unlock) ?? HAMMERS[0];
 		this.save.hammer = h.id;
 		this.hammer.set(h);
+		this.tools?.dress(h);
 		if (!quiet) { this.audio.bonk(h.sound, 0.3, 0, 1); this.persist(); }
 	}
 	fullscreen() {
@@ -352,17 +385,19 @@ export class App {
 			const p = this.monitor.pointer(this.aim, this.view.camera), r = p && ui.at(p.x, p.y);
 			if (this.menuOpen) { if (r) { ui.down = r.id; this.drawT = 0; if (this.touch) { r.act(p!.x); ui.down = ''; } } return; }
 			if (r) { ui.down = r.id; r.act(p!.x); return; }
-			if (!this.hammer.ready || !this.game.running) return;
-			const glass = this.monitor.over(this.aim, this.view.camera);
+			if (!this.game.running) return;
+			const bare = this.tools.held === 'hammer' && !this.game.showdown.active, glass = bare && this.hammer.ready && this.monitor.over(this.aim, this.view.camera);
 			if (glass) {
 				// Percussive maintenance.
 				this.audio.whoosh(-0.3);
 				this.hammer.swing(this.view.camera.worldToLocal(glass.clone().add(new THREE.Vector3(0, 0.05, 0.07))), () => { this.audio.thunk(-0.3); this.audio.static(); this.monitor.smack(); });
 				return;
 			}
-			this.game.swing(this.aim);
+			this.game.press(this.aim);
 		});
+		addEventListener('pointercancel', () => { this.tools.release(); ui.down = ''; });
 		addEventListener('pointerup', () => {
+			this.tools.release();
 			if (!ui.down) return;
 			const id = ui.down;
 			ui.down = '';
@@ -435,22 +470,31 @@ export class App {
 		if (this.zoom > 0.999) this.zoom = 1;
 		const z = smooth(this.zoom), aspect = cam.aspect, near = this.monitor.focusPose(cam.fov, aspect);
 		const sit = new THREE.Vector3(0.02, 1.42, 0.02), look = new THREE.Vector3(0.02 + this.sway.x * 0.075, 1.245 + this.sway.y * 0.04, -1);
+		const { lean, rise } = g.showdown;
+		look.y += rise * 0.17;
+		if (lean > 0.001) { const k = smooth(lean); sit.lerp(new THREE.Vector3(0.36, 1.66, 0.36), k); look.lerp(new THREE.Vector3(0.52 + this.sway.x * 0.05, 0.62 + this.sway.y * 0.04, -0.5), k); }
 		cam.position.lerpVectors(sit, near.pos, z);
 		cam.lookAt(look.lerp(near.target, z));
 		if (g.shake > 0 && !this.paused) { const s = g.shake * g.shake * 0.018; cam.position.x += rand(-s, s); cam.position.y += rand(-s, s); cam.rotation.z += rand(-s, s) * 0.8; }
 		cam.updateMatrixWorld(true);
 
-		if (!this.paused) g.update(dt);
+		if (!this.paused) g.update(dt, this.aim);
 		this.office.setCoffee(g.running ? g.coffee : 1);
 		if (g.running) this.office.setClock(g.hour);
 		this.office.update(dt, !this.save.shake);
-		this.hammer.hidden = !playing;
+		const free = playing && !g.showdown.active, spot = this.touch || !free ? 'aim' : g.under(this.aim);
+		this.hammer.hidden = !free || this.tools.held !== 'hammer';
+		this.hammer.aside = spot === 'tool';
+		this.tools.update(this.paused ? 0 : dt, this.aim, cam, playing, !this.save.shake);
 		this.hammer.update(dt, this.aim, this.time);
 		this.monitor.update(dt, this.time);
 
 		const post = this.view.post.uniforms;
 		const stress = playing && g.running ? clamp((45 - g.patience) / 45) * (0.8 + 0.2 * Math.sin(this.time * 3)) : 0;
 		post.uStress.value = damp(post.uStress.value, stress, 5, dt);
+		post.uHeat.value = damp(post.uHeat.value, playing ? g.trouble.heat : 0, 2, dt);
+		post.uSmoke.value = damp(post.uSmoke.value, playing ? g.trouble.full : 0, 0.9, dt);
+		if (this.save.shake) post.uTime.value = this.time;
 		post.uCoffee.value = damp(post.uCoffee.value, playing && g.coffeeLeft > 0 ? 1 : 0, 6, dt);
 
 		// Pointer over the monitor?
@@ -460,7 +504,7 @@ export class App {
 		ui.px = p?.x ?? -1;
 		let cur = 'arrow';
 		if (r) cur = 'hand';
-		else if (playing && g.running && !p) { const t = g.targetAt(this.aim); cur = !t || !t.who.alive ? 'aim' : t.who.friendly || g.watched && !g.inFinale ? 'no' : 'hot'; }
+		else if (playing && g.running && (!p || g.showdown.active)) { const u = g.under(this.aim); cur = u === 'tool' ? 'hand' : u; }
 		if (cur !== this.cursor) { this.cursor = cur; $('view').style.cursor = this.cursors[cur]; }
 
 		if (!playing && this.queue.length) { this.develop(); this.drawT = 0; }

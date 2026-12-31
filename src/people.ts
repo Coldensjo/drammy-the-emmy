@@ -116,6 +116,13 @@ export const ACT_LINES: Partial<Record<Act, Line[]>> = {
 	buns: [sv('Fika!'), ...l('Have a bun!')],
 };
 
+/** What walks in when the room is not at its best. */
+export type Scene = 'fire' | 'rat';
+export const SCENE_LINES: Record<Scene, Line[]> = {
+	fire: l('Is something burning?', 'Is it always this warm in here?'),
+	rat: l('Was that a rat?'),
+};
+
 export const BOSS_VOICES: Voice[] = [{ variant: 'm2', pitch: 14, speed: 132, svPitch: 10 }, { variant: 'f5', pitch: 36, speed: 142, svPitch: 45 }];
 export const BOSS_LINES = {
 	ask: l('Working hard, I hope?', 'How are the numbers today?', 'Is that a hammer?', 'Did you prioritise right?', 'Looks busy. Good.', 'I heard a noise.'),
@@ -124,6 +131,17 @@ export const BOSS_LINES = {
 	/** Friday at 16:45. Even ones belong to the first boss, odd ones to the second. */
 	finale: [{ text: 'We need you this weekend.' }, { text: 'It\'s only Saturday. And Sunday.' }, { text: 'We are like a family here!' }, { text: 'There will be pizza!' }, { text: 'Fine! FINE! Go home!', say: 'Fine! Fine! Go home!' }, { text: 'OK! Take the weekend!', say: 'O K! Take the weekend!' }] as Line[],
 };
+
+/** Friday, 16:59. A very big customer with a very small receipt. */
+const CUSTOMER_VOICE: Voice = { variant: 'm1', pitch: 4, speed: 118, svPitch: 4 };
+export const CUSTOMER_LINES = {
+	enter: [{ text: 'EXCUSE ME!', say: 'Excuse me!' }],
+	nag: [{ text: 'I WANT A REFUND!', say: 'I want a refund!' }, { text: 'I have waited since 1998!', say: 'I have waited since nineteen ninety eight!' }, { text: 'I do not need a receipt!' }, sv('Var är chefen?'), { text: 'The website said ONE krona!', say: 'The website said one krona!' }, { text: 'I know my rights!' }],
+	arm: [{ text: 'That was my return arm!' }, { text: 'I can still complain!' }],
+	leg: [{ text: 'I will hop to the consumer agency!' }, { text: 'Now I am just a short customer!' }],
+	back: [{ text: 'Ha! It screws back on!' }],
+	head: [{ text: 'One... star...' }],
+} satisfies Record<string, Line[]>;
 
 /** The boss recordings exist in a low and a high version. */
 export const bossVoice = (voice: number) => voice >= 2 && voice <= 4 ? 0 : 1;
@@ -140,6 +158,8 @@ export function asks(act: Act, voice: number): Spoken[] {
 }
 export const pains = (boss: boolean, voice: number) => boss ? numbered(`b${bossVoice(voice)}.pain`, BOSS_LINES.pain) : numbered(`v${voice}.pain`, VOICES[voice].pain);
 export const moans = (boss: boolean, voice: number) => boss ? numbered(`b${bossVoice(voice)}.moan`, BOSS_LINES.moan) : numbered(`v${voice}.moan`, VOICES[voice].moan);
+export const scenes = (scene: Scene, voice: number) => numbered(`v${voice}.${scene}`, SCENE_LINES[scene]);
+export const customer = (when: keyof typeof CUSTOMER_LINES) => numbered(`k.${when}`, CUSTOMER_LINES[when]);
 /** Everything for someone who gets ignored and starts over. */
 export const nags = (voice: number) => numbered(`v${voice}.ask`, VOICES[voice].ask);
 
@@ -158,6 +178,13 @@ export const SYSTEM_LINES: Record<string, Line> = {
 	MVG: { text: 'Mycket väl godkänd!', sv: true },
 	weekend: { text: 'Trevlig helg!', sv: true },
 	coffee: { text: 'Kaffe!', sv: true },
+	fire: { text: 'Det brinner!', sv: true },
+	rat: { text: 'En råtta!', sv: true },
+	plank: { text: 'Se upp!', sv: true },
+	drawer: { text: 'Öppna lådan!', sv: true },
+	closed: { text: 'Butiken är stängd.', sv: true },
+	hemmy: { text: 'Hemmy!', say: 'Hemmi!', sv: true },
+	ash: { text: 'Butiken har brunnit ner.', sv: true },
 };
 
 export interface VoiceClip { id: string; text: string; variant: string; pitch: number; speed: number; sv: boolean }
@@ -168,9 +195,10 @@ export function allClips(): VoiceClip[] {
 	const push = (list: Spoken[], v: Voice) => { for (const { id, line } of list) out.push({ id, text: line.say ?? line.text, variant: v.variant, pitch: line.sv ? v.svPitch : v.pitch, speed: v.speed, sv: !!line.sv }); };
 	VOICES.forEach((v, i) => {
 		push(numbered(`v${i}.ask`, v.ask), v); push(numbered(`v${i}.pain`, v.pain), v); push(numbered(`v${i}.moan`, v.moan), v);
-		for (const [act, lines] of Object.entries(ACT_LINES)) push(numbered(`v${i}.${act}`, lines), v);
+		for (const [k, lines] of [...Object.entries(ACT_LINES), ...Object.entries(SCENE_LINES)]) push(numbered(`v${i}.${k}`, lines), v);
 	});
 	BOSS_VOICES.forEach((v, i) => { for (const [k, lines] of Object.entries(BOSS_LINES)) push(numbered(`b${i}.${k}`, lines), v); });
+	for (const [k, lines] of Object.entries(CUSTOMER_LINES)) push(numbered(`k.${k}`, lines), CUSTOMER_VOICE);
 	push(Object.entries(SYSTEM_LINES).map(([k, line]) => ({ id: `sys.${k}`, line })), { variant: 'f2', pitch: 60, speed: 150, svPitch: 60 });
 	return out;
 }

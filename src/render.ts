@@ -4,7 +4,8 @@ import * as THREE from 'three';
 
 THREE.ColorManagement.enabled = false;
 
-const MAX_LIGHTS = 8;
+/** 0 to 7 belong to the office, 8 and 9 to whatever is burning or going off. */
+const MAX_LIGHTS = 10;
 
 /** Uniforms shared by every material in the scene. */
 export const U = {
@@ -122,6 +123,9 @@ export class View {
 				uStress: { value: 0 },
 				uCoffee: { value: 0 },
 				uFade: { value: 0 },
+				uHeat: { value: 0 },
+				uSmoke: { value: 0 },
+				uTime: { value: 0 },
 			},
 			depthTest: false,
 			depthWrite: false,
@@ -129,7 +133,7 @@ export class View {
 			fragmentShader: /* glsl */`
 				uniform sampler2D uTex;
 				uniform vec2 uRes;
-				uniform float uStress, uCoffee, uFade;
+				uniform float uStress, uCoffee, uFade, uHeat, uSmoke, uTime;
 				varying vec2 vUv;
 				float bayer(vec2 p) {
 					ivec2 i = ivec2(mod(p, 4.0));
@@ -138,6 +142,8 @@ export class View {
 				}
 				void main() {
 					vec2 px = floor(vUv * uRes);
+					// Hot air shimmers.
+					px += floor(vec2(sin(vUv.y * 60.0 - uTime * 7.0), 0.0) * uHeat * smoothstep(0.35, 0.9, vUv.y) * 1.6 + 0.5);
 					vec3 c = texture2D(uTex, (px + 0.5) / uRes).rgb;
 					c = (c - 0.5) * 1.06 + 0.5;
 					float g = dot(c, vec3(0.3, 0.59, 0.11));
@@ -146,6 +152,10 @@ export class View {
 					float vig = smoothstep(0.35, 0.85, length(v * vec2(1.05, 1.0)));
 					c *= 1.0 - vig * 0.4;
 					c = mix(c, vec3(g) * vec3(1.18, 0.92, 0.66) + vec3(0.04, 0.02, 0.0), uCoffee * 0.75);
+					c = mix(c, c * vec3(1.16, 0.86, 0.66) + vec3(0.07, 0.02, 0.0), uHeat * 0.7);
+					// Smoke hangs under the ceiling and works its way down.
+					float low = vUv.y + 0.05 * sin(vUv.x * 9.0 + uTime * 0.7) + 0.03 * sin(vUv.x * 23.0 - uTime * 1.1);
+					c = mix(c, vec3(0.17, 0.155, 0.145), smoothstep(1.02 - uSmoke * 0.5, 1.12 - uSmoke * 0.12, low) * min(1.0, uSmoke * 1.6) * 0.82);
 					c = mix(c, vec3(0.55, 0.05, 0.03), uStress * smoothstep(0.25, 0.8, length(v)) * 0.65);
 					c = floor(c * 31.0 + bayer(px) + 0.5) / 31.0;
 					gl_FragColor = vec4(c * (1.0 - uFade), 1.0);

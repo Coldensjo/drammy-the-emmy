@@ -25,6 +25,19 @@ export interface Spot {
 	sound: 'door' | 'lift' | 'locker' | 'none' | 'tile';
 }
 
+/** A board that can come off. The pivot is the end that holds; at rest its rotation is zero. */
+export interface Board {
+	kind: 'post' | 'ceiling';
+	pivot: THREE.Group;
+	/** From the pivot to the loose end, in the pivot's own space. */
+	tip: THREE.Vector3;
+	/** The gap behind it. */
+	crack: THREE.Mesh;
+}
+
+/** Somewhere a fire can live. `foot` moves if the thing does. */
+export interface Hearth { foot: () => THREE.Vector3; w: number; h: number }
+
 export class Office {
 	group = new THREE.Group();
 	spots = {} as Record<SpotId, Spot>;
@@ -37,7 +50,31 @@ export class Office {
 	private incident!: { c: HTMLCanvasElement; x: CanvasRenderingContext2D; t: THREE.CanvasTexture };
 	private t = 0;
 	private queueSign!: { x: CanvasRenderingContext2D; t: THREE.CanvasTexture; n: number };
-	private vacuum = new THREE.Group();
+	vacuum = new THREE.Group();
+	boards: Board[] = [];
+	hearths: Hearth[] = [
+		{ foot: () => V(2.62, 0.98, -3.18), w: 0.95, h: 1.05 },
+		{ foot: () => V(-2.35, 0.95, -3.35), w: 0.9, h: 1.05 },
+		{ foot: () => V(-1.5, 1.5, ROOM.back + 0.5), w: 1.0, h: 1.0 },
+		{ foot: () => V(3.4, 0.9, -7.3), w: 0.85, h: 1.05 },
+		{ foot: () => V(-0.32, 1.95, ROOM.back + 0.6), w: 0.95, h: 0.8 },
+		{ foot: () => V(-3.5, 0.75, -7.6), w: 0.9, h: 1.4 },
+		// Still vacuuming.
+		{ foot: () => V(this.vacuum.position.x, 0.06, this.vacuum.position.z + 0.06), w: 0.6, h: 0.85 },
+	];
+	/** Where rats live, and the way down to the floor. */
+	burrows: THREE.Vector3[][] = [
+		[V(3.6, 1.38, -3.42), V(3.1, 1.38, -3.42), V(2.35, 1.42, -3.42), V(1.8, 0, -3.3)],
+		[V(3.45, 0.46, -7.6), V(3.3, 0.46, -7.3), V(2.7, 0, -6.8)],
+		[V(-1.95, 1.33, ROOM.back + 0.42), V(-1.1, 1.33, ROOM.back + 0.45), V(-0.95, 0, -7.6)],
+		[V(-0.35, 0, ROOM.back + 0.3), V(-0.2, 0, -7.2)],
+		[V(2.2, 0, ROOM.back + 0.1), V(1.9, 0, -7.4)],
+		[V(-2.65, 0, ROOM.back + 0.1), V(-2.2, 0, -7.3)],
+	];
+	/** The one drawer nobody asks about. */
+	drawer = { g: new THREE.Group(), gun: new THREE.Group(), open: 0, want: 0 };
+	private shopDoor!: THREE.Group;
+	private hole = new THREE.Group();
 	private catPaw = new THREE.Group();
 
 	constructor() {
@@ -46,6 +83,8 @@ export class Office {
 		this.stacks();
 		this.clutter();
 		this.desk();
+		this.emergency();
+		this.wreck();
 		this.lights();
 	}
 
@@ -138,6 +177,7 @@ export class Office {
 			g.position.set(x, 0, z);
 			g.rotation.y = rot;
 			this.group.add(g);
+			if (id === 'shop') this.shopDoor = g;
 			this.box(0.09, 2.12, 0.16, frame, -0.51, 1.06, 0, g);
 			this.box(0.09, 2.12, 0.16, frame, 0.51, 1.06, 0, g);
 			this.box(1.11, 0.09, 0.16, frame, 0, 2.125, 0, g);
@@ -289,9 +329,43 @@ export class Office {
 		const back = ROOM.back + 0.02;
 
 		// Birch posts, like the shop fitters left them.
-		const birch = retro({ map: T.wood('#d0ae80', 23) });
-		for (const x of [-2.06, 0.32, 1.38, 3.02]) this.box(0.11, ROOM.h, 0.07, birch, x, ROOM.h / 2, ROOM.back + 0.035);
-		for (const [x, z] of [[-1, -4.75], [-1, -6.6], [1, -4.55], [1, -6.35]]) this.box(0.07, ROOM.h, 0.11, birch, x * (ROOM.x - 0.035), ROOM.h / 2, z);
+		const birch = retro({ map: T.wood('#d0ae80', 23) }), nail = retro({ map: T.metal('#5d6468') });
+		for (const [x, z] of [[-1, -4.75], [1, -4.55]]) this.box(0.07, ROOM.h, 0.11, birch, x * (ROOM.x - 0.035), ROOM.h / 2, z);
+		// What a board leaves behind when it goes.
+		const crack = (seed: number) => retro({ alphaTest: 0.5, map: painted(32, 256, (x, w, h) => {
+			const r = rng(seed);
+			x.fillStyle = '#0c0a09'; x.beginPath(); x.moveTo(w / 2, 4);
+			for (let y = 8; y < h; y += 9) x.lineTo(w / 2 + 5 + r() * 8, y);
+			for (let y = h; y > 8; y -= 9) x.lineTo(w / 2 - 5 - r() * 8, y);
+			x.fill();
+			x.fillStyle = '#6b655c'; for (let i = 0; i < 30; i++) x.fillRect(w / 2 - 13 + r() * 26, r() * h, 1.5, 3);
+		}) });
+		// Four on the far wall, one on each side.
+		for (const [i, [x, z, yaw]] of ([[-2.06, ROOM.back, 0], [0.32, ROOM.back, 0], [1.38, ROOM.back, 0], [3.02, ROOM.back, 0], [-ROOM.x, -6.6, Math.PI / 2], [ROOM.x, -6.35, -Math.PI / 2]] as const).entries()) {
+			const g = new THREE.Group(), pivot = new THREE.Group();
+			g.position.set(x, 0, z); g.rotation.y = yaw;
+			this.group.add(g);
+			const gap = this.add(new THREE.PlaneGeometry(0.17, 2.5, 1, 4), crack(i + 60), 0, 1.3, 0.012, g);
+			gap.visible = false;
+			pivot.position.z = 0.035;
+			this.box(0.11, ROOM.h - 0.02, 0.07, birch, 0, ROOM.h / 2, 0, pivot);
+			for (const y of [0.3, ROOM.h - 0.35]) for (const s of [-1, 1]) this.box(0.018, 0.018, 0.02, nail, s * 0.025, y, 0.04, pivot);
+			g.add(pivot);
+			this.boards.push({ kind: 'post', pivot, tip: V(0, ROOM.h - 0.05, 0), crack: gap });
+		}
+		// And three holding up the ceiling, which was only ever going to be temporary.
+		for (const [i, [x, z, s]] of ([[-1.15, -4.7, 1], [1.05, -6.3, -1], [-3.75, -5.7, 1]] as const).entries()) {
+			const g = new THREE.Group(), pivot = new THREE.Group(), len = 1.55;
+			g.position.set(x, ROOM.h - 0.025, z); g.rotation.y = s > 0 ? 0 : Math.PI;
+			this.group.add(g);
+			const c = this.add(new THREE.PlaneGeometry(0.17, len - 0.1), crack(i + 80), len / 2, 0.012, 0, g);
+			c.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+			c.visible = false;
+			this.box(len, 0.035, 0.16, birch, len / 2, 0, 0, pivot);
+			for (const px of [0.1, len - 0.1]) for (const k of [-1, 1]) this.box(0.02, 0.02, 0.02, nail, px, -0.022, k * 0.04, pivot);
+			g.add(pivot);
+			this.boards.push({ kind: 'ceiling', pivot, tip: V(len - 0.05, 0, 0), crack: c });
+		}
 
 		// Shelving with whatever did not fit in the shop.
 		{
@@ -507,7 +581,7 @@ export class Office {
 			this.add(new THREE.TorusGeometry(0.03, 0.013, 6, 12), retro({ color: '#e8d9a0' }), 0, 0.065, -0.012, t).rotation.y = Math.PI / 2;
 			shadowOn(0.52, -1.34, 0.18, 0.24);
 
-			const c = at(0.76, -1.36, -0.15);
+			const c = at(0.8, -1.37, -0.15);
 			this.add(loft([{ y: 0, rx: 0.045, rz: 0.045 }, { y: 0.12, rx: 0.048, rz: 0.048 }], 12, 'bottom'), retro({ map: T.plastic('#1d1f23'), side: THREE.DoubleSide }), 0, 0, 0, c);
 			this.box(0.045, 0.05, 0.002, retro({ color: '#e8ecf2' }), 0, 0.05, 0.047, c);
 			for (const [x, z, h, col, a] of [[-0.02, 0.012, 0.17, '#2f9a4a', 0.12], [0.008, 0.02, 0.19, '#2c55c0', -0.05], [0.02, 0.004, 0.18, '#8d9296', -0.16]] as const) { const p = this.box(0.013, h, 0.013, retro({ color: col }), x, h / 2 + 0.01, z, c); p.rotation.z = a; }
@@ -519,7 +593,7 @@ export class Office {
 			this.add(new THREE.SphereGeometry(0.0185, 9, 7), doll, 0.005, 0.21, -0.02, c).scale.set(0.9, 1.15, 0.95);
 			this.add(new THREE.SphereGeometry(0.02, 9, 6), hair, 0.005, 0.219, -0.026, c); this.add(new THREE.SphereGeometry(0.011, 7, 5), hair, 0.005, 0.246, -0.026, c);
 			for (const s of [-1, 1]) { const arm = this.box(0.009, 0.062, 0.01, blue, 0.005 + s * 0.043, 0.158, -0.018, c); arm.rotation.z = s * 0.85; this.box(0.003, 0.004, 0.002, coal, 0.005 + s * 0.006, 0.212, -0.0035, c); }
-			shadowOn(0.76, -1.35, 0.24, 0.22);
+			shadowOn(0.8, -1.36, 0.24, 0.22);
 		}
 
 		// Label printer, scanner, cloth.
@@ -547,7 +621,7 @@ export class Office {
 			x.fillStyle = '#1f2f63'; x.fillRect(66, 114, 22, 5);
 		});
 		const form = sign(96, 128, (x, w, h) => { x.fillStyle = '#fafaf7'; x.fillRect(0, 0, w, h); x.fillStyle = '#333'; x.font = '12px Jersey'; x.textAlign = 'center'; x.fillText('PRODUKTER FRÅN', w / 2, 18); x.fillText('BUTIK', w / 2, 29); x.strokeStyle = '#555'; x.lineWidth = 1; for (let i = 0; i < 5; i++) x.strokeRect(12.5, 36.5 + i * 9, 72, 9); x.beginPath(); x.moveTo(34.5, 36); x.lineTo(34.5, 82); x.stroke(); });
-		for (const [x, z, a, t] of [[0.68, -1.05, 0.35, slip], [0.6, -0.98, -0.16, form], [-0.86, -0.78, 0.4, form]] as const) { const p = this.add(new THREE.PlaneGeometry(0.21, 0.29), retro({ map: t }), x, Y + 0.006 + a * 0.004, z); p.rotation.set(-Math.PI / 2, 0, a); }
+		for (const [x, z, a, t] of [[0.74, -1.0, 0.35, slip], [0.66, -0.95, -0.16, form], [-0.86, -0.78, 0.4, form]] as const) { const p = this.add(new THREE.PlaneGeometry(0.21, 0.29), retro({ map: t }), x, Y + 0.006 + a * 0.004, z); p.rotation.set(-Math.PI / 2, 0, a); }
 		const post = sign(48, 48, (x) => { x.fillStyle = '#ffe75e'; x.fillRect(0, 0, 48, 48); x.fillStyle = '#333'; x.font = '15px Jersey'; x.fillText('DO NOT', 4, 20); x.fillText('DISTURB', 3, 36); });
 		this.add(new THREE.PlaneGeometry(0.085, 0.085), retro({ map: post }), 0.27, Y + 0.007, -0.98).rotation.set(-Math.PI / 2, 0, 0.15);
 
@@ -577,6 +651,46 @@ export class Office {
 			shadowOn(-1.09, -1.02, 0.6, 0.4);
 		}
 	}
+
+	/** Under the desktop, on the right. Out of sight until you lean over. */
+	private emergency() {
+		const { g, gun } = this.drawer, wood = retro({ map: T.wood('#8d6a44', 51, false) }), felt = retro({ map: T.fabric('#7a1c22') }), steel = retro({ map: T.metal('#aeb4b8') });
+		g.position.set(0.55, 0.65, -0.68);
+		this.group.add(g);
+		this.box(0.78, 0.13, 0.02, retro({ map: T.plastic('#cfcfca') }), 0, 0, 0.215, g);
+		this.box(0.2, 0.022, 0.03, steel, 0, 0.01, 0.24, g);
+		for (const s of [-1, 1]) this.box(0.015, 0.11, 0.42, wood, s * 0.375, -0.005, 0, g);
+		this.box(0.75, 0.11, 0.015, wood, 0, -0.005, -0.205, g);
+		this.box(0.75, 0.012, 0.42, felt, 0, -0.055, 0, g);
+		const label = (w: number, h: number, pw: number, ph: number, x: number, y: number, z: number, rx: number, draw: (x: CanvasRenderingContext2D, w: number, h: number) => void) => { const m = this.add(new THREE.PlaneGeometry(pw, ph), retro({ map: sign(w, h, draw) }), x, y, z, g); m.rotation.x = rx; return m; };
+		label(160, 28, 0.23, 0.04, 0.24, 0.02, 0.2265, 0, (x, w, h) => { x.fillStyle = '#f0c02a'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = '24px Jersey'; x.textAlign = 'center'; x.fillText('SVÅRA KUNDER', w / 2, 21); });
+		label(150, 60, 0.2, 0.08, -0.23, -0.047, 0.12, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#fffbe8'; x.fillRect(0, 0, w, h); x.fillStyle = '#a01c10'; x.font = '27px Jersey'; x.textAlign = 'center'; x.fillText('ENDAST I', w / 2, 26); x.fillText('NÖDFALL', w / 2, 50); }).rotation.z = 0.08;
+		// Spare shells.
+		for (let i = 0; i < 5; i++) { const c = this.add(new THREE.CylinderGeometry(0.0125, 0.0125, 0.05, 8), retro({ color: '#c8281e' }), 0.1 + i * 0.045, -0.036, 0.13 + (i % 2) * 0.01, g); c.rotation.set(Math.PI / 2, 0, 0.2 - i * 0.13); const k = this.add(new THREE.CylinderGeometry(0.0132, 0.0132, 0.014, 8), retro({ color: '#e0a92e' }), 0, -0.022, 0, c); k.name = 'brass'; }
+		gun.position.set(-0.04, -0.012, -0.05);
+		g.add(gun);
+	}
+
+	/** What is left of the shop door after 16:59 on a Friday. */
+	private wreck() {
+		const g = this.hole, w = 2.5, h = 2.72;
+		g.visible = false;
+		this.group.add(g);
+		const [vc] = [this.shopTex.image as HTMLCanvasElement];
+		this.add(new THREE.PlaneGeometry(w, h, 5, 5), retro({ alphaTest: 0.5, map: painted(250, 272, (x, W, H) => {
+			const r = rng(16), edge: [number, number][] = [];
+			for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2, k = 0.86 + r() * 0.14; edge.push([W / 2 + clamp(Math.sin(a) * 1.25, -1, 1) * W * 0.47 * k, H / 2 - clamp(Math.cos(a) * 1.3, -1, 1) * H * 0.48 * k]); }
+			const path = (k: number) => { x.beginPath(); edge.forEach(([a, b], i) => { const px = W / 2 + (a - W / 2) * k, py = H / 2 + (b - H / 2) * k; i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.closePath(); };
+			path(1); x.fillStyle = '#8c8478'; x.fill();
+			x.save(); path(1); x.clip(); x.strokeStyle = '#5c554b'; x.lineWidth = 1.5; for (let y = 0; y < H; y += 11) { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); for (let b = (y / 11) % 2 * 13; b < W; b += 26) { x.beginPath(); x.moveTo(b, y); x.lineTo(b, y + 11); x.stroke(); } } x.restore();
+			x.save(); path(0.86); x.clip(); x.fillStyle = '#17181c'; x.fillRect(0, 0, W, H); x.globalAlpha = 0.85; x.drawImage(vc, 0, H * 0.12, W, H * 0.8); x.restore();
+		}) }), -2.65, h / 2, ROOM.back + 0.02, g);
+		const brick = retro({ map: T.plastic('#a39a8c') }), r = rng(3);
+		for (let i = 0; i < 16; i++) { const k = 0.08 + r() * 0.2, m = this.box(k * 1.4, k, k, brick, -2.65 + (r() - 0.5) * 2.7, k * 0.4, ROOM.back + 0.25 + r() * 1.0, g); m.rotation.set(r() * 0.6, r() * 3, r() * 0.6); }
+	}
+
+	/** Swaps the door for a hole in its place, and back again before Monday. */
+	breach(on: boolean) { this.shopDoor.visible = !on; this.hole.visible = on; }
 
 	private lights() {
 		const lm = this.lampMat = retro({ map: T.lamp(), unlit: true });
@@ -642,6 +756,10 @@ export class Office {
 			x.fillStyle = '#ff6a2a'; x.font = '36px Jersey'; x.textAlign = 'center'; x.fillText(`KÖ ${waiting}`, 48, 32);
 			this.queueSign.t.needsUpdate = true;
 		}
+
+		const d = this.drawer;
+		d.open = damp(d.open, d.want, 9, dt);
+		d.g.position.z = -0.68 + d.open * 0.42;
 
 		this.catPaw.rotation.x = 0.25 + Math.sin(this.t * 2.6) * 0.3;
 

@@ -4,7 +4,7 @@ import { loft, starShape, surface, tiledBox } from './geo.ts';
 import type { Look } from './looks.ts';
 import type { Act } from './people.ts';
 import { retro } from './render.ts';
-import { FACE, JACKET, PANTS, PIKE, T, clothTexture, faceTexture, hairTexture, skinTexture, torsoTexture, type Mood } from './textures.ts';
+import { FACE, JACKET, PANTS, PIKE, T, clothTexture, faceTexture, hairTexture, holidayTexture, skinTexture, torsoTexture, type Mood } from './textures.ts';
 import { clamp, damp, lerp, mix, pick, rng } from './util.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -224,7 +224,10 @@ function buildScarf(l: Look, mat: THREE.Material): THREE.Mesh[] {
 
 /* ---------------------------------------------------------------- the body */
 
-export type Pose = 'walk' | 'talk' | 'hold' | 'flail' | 'tray' | 'phone' | 'dangle' | 'rage';
+export type Pose = 'walk' | 'talk' | 'hold' | 'flail' | 'tray' | 'phone' | 'dangle' | 'rage' | 'guard' | 'throw' | 'crawl';
+
+/** What can come off. Left and right as you see them. */
+export type Part = 'armL' | 'armR' | 'legL' | 'legR' | 'head';
 
 /** Paint and materials for one look. Shared by everyone wearing it, because painting takes far longer than building. */
 interface Kit { seed: number; faces: Record<Mood, THREE.Texture>; torso: THREE.Material; sleeve: THREE.Material; legs: THREE.Material; shoes: THREE.Material; skin: THREE.Material; nose: THREE.Material; hair: THREE.Material; beard: THREE.Material }
@@ -239,7 +242,7 @@ function kitFor(l: Look, name: string): Kit {
 		const face = (m: Mood) => faceTexture(l, m, seed), curly = l.hair === 'curly' || l.hair === 'afro';
 		k = {
 			seed, faces: { idle: face('idle'), talk: face('talk'), hurt: face('hurt'), dizzy: face('dizzy') },
-			torso: retro({ map: torsoTexture(l, name, seed) }), sleeve: retro({ map: clothTexture(l.boss ? JACKET : PIKE, seed) }), legs: retro({ map: clothTexture(PANTS, seed + 3) }), shoes: retro({ map: T.plastic(l.shoes) }),
+			torso: retro({ map: l.guest ? holidayTexture(seed, true) : torsoTexture(l, name, seed) }), sleeve: retro({ map: l.guest ? holidayTexture(seed + 1, false) : clothTexture(l.boss ? JACKET : PIKE, seed) }), legs: retro({ map: clothTexture(l.guest ? '#b7a27a' : PANTS, seed + 3) }), shoes: retro({ map: T.plastic(l.shoes) }),
 			skin: retro({ map: skinTexture(l.skin, seed + 4) }), nose: retro({ map: skinTexture(mix(l.skin, '#c8503c', 0.06 + l.blush * 0.18), seed + 1) }),
 			hair: retro({ map: l.hair === 'headscarf' ? clothTexture(l.hairColor, seed + 2) : hairTexture(l.hairColor, seed + 2, curly), side: THREE.DoubleSide }), beard: retro({ map: hairTexture(l.browColor, seed + 2, curly), side: THREE.DoubleSide }),
 		};
@@ -256,6 +259,10 @@ export function forget(l: Look, name: string) {
 	for (const t of Object.values(k.faces)) t.dispose();
 	for (const m of [k.torso, k.sleeve, k.legs, k.shoes, k.skin, k.nose, k.hair, k.beard]) { ((m as THREE.ShaderMaterial).uniforms.uMap.value as THREE.Texture).dispose(); m.dispose(); }
 }
+
+const stuff = new Map<string, THREE.Material>();
+/** Materials for things people carry: made once, then shared. */
+const shared = (id: string, map: () => THREE.Texture) => { let m = stuff.get(id); if (!m) stuff.set(id, m = retro({ map: map() })); return m; };
 
 const starGeo = starShape(), starMat = retro({ color: '#ffe23a', unlit: true, side: THREE.DoubleSide });
 const bumpMat = retro({ color: '#f08a78' });
@@ -295,6 +302,9 @@ export class Body {
 	private stars = new THREE.Group();
 	private arms: Arm[] = [];
 	private legs: Leg[] = [];
+	private lost = new Set<Part>();
+	/** Lifts the head off the neck, in metres. */
+	headLift = 0;
 	private kit: Kit;
 	private faceMat: THREE.ShaderMaterial;
 	private shadow: THREE.Mesh;
@@ -408,7 +418,7 @@ export class Body {
 			give(right, new THREE.Mesh(loft([{ y: 0, rx: 0.036, rz: 0.036 }, { y: 0.085, rx: 0.038, rz: 0.038 }], 9), retro({ color: '#e9e6da' })), -0.045, -0.13, 0.02);
 			give(left, box(0.012, 0.25, 0.18, '#22262e'), 0.03, -0.09, 0.02);
 		} else if (act === 'roof') {
-			const c = give(right, new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.016, 5, 12), retro({ map: T.plastic('#3f7fd0') })), 0, -0.1, 0.03);
+			const c = give(right, new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.016, 5, 12), shared('cable', () => T.plastic('#3f7fd0'))), 0, -0.1, 0.03);
 			c.rotation.y = Math.PI / 2;
 		} else if (act === 'box') {
 			this.hat = new THREE.Group();
@@ -425,8 +435,8 @@ export class Body {
 			this.head.add(new THREE.Mesh(loft([{ y: 0.7 * H, rx: 0.109 * l.headW + g, rz: 0.113 + g, cz: -0.004 }, { y: 0.8 * H, rx: 0.103 * l.headW + g, rz: 0.108 + g, cz: -0.006 }], 16, 'none'), retro({ color: '#e0322a', side: THREE.DoubleSide })));
 		} else if (act === 'buns') {
 			const t = new THREE.Group();
-			t.add(new THREE.Mesh(loft([{ y: 0, rx: 0.23, rz: 0.17 }, { y: 0.018, rx: 0.24, rz: 0.18 }], 14), retro({ map: T.metal('#c3c8cb') })));
-			const bun = retro({ map: T.bun() }), g = loft([{ y: 0, rx: 0.052, rz: 0.052 }, { y: 0.025, rx: 0.055, rz: 0.055 }, { y: 0.045, rx: 0.036, rz: 0.036 }], 9);
+			t.add(new THREE.Mesh(loft([{ y: 0, rx: 0.23, rz: 0.17 }, { y: 0.018, rx: 0.24, rz: 0.18 }], 14), shared('tray', () => T.metal('#c3c8cb'))));
+			const bun = shared('bun', () => T.bun()), g = loft([{ y: 0, rx: 0.052, rz: 0.052 }, { y: 0.025, rx: 0.055, rz: 0.055 }, { y: 0.045, rx: 0.036, rz: 0.036 }], 9);
 			const at = [[-0.13, 0.02, -0.03], [-0.02, 0.02, -0.06], [0.1, 0.02, -0.03], [-0.07, 0.02, 0.07], [0.05, 0.02, 0.07], [0, 0.06, 0.005], [-0.08, 0.055, 0.01]];
 			for (const [x, y, z] of at) { const m = new THREE.Mesh(g, bun); m.position.set(x, y, z); t.add(m); }
 			t.position.set(0, 0.24, 0.36);
@@ -452,6 +462,30 @@ export class Body {
 	chest(out = V()): THREE.Vector3 { return this.torso.localToWorld(out.set(0, 0.2, 0.05)); }
 	get headRadius() { return 0.15 * this.headScale * this.look.height; }
 
+	private limb(p: Exclude<Part, 'head'>): Arm | Leg { return (p.startsWith('arm') ? this.arms : this.legs)[p.endsWith('L') ? 0 : 1]; }
+
+	/** Joints from the root of a limb outwards, in the world. */
+	joints(p: Part): THREE.Vector3[] {
+		if (p === 'head') return [this.headCenter()];
+		const l = this.limb(p);
+		return ('shoulder' in l ? [l.shoulder, l.elbow, l.hand] : [l.hip, l.knee, l.foot]).map(o => o.getWorldPosition(V()));
+	}
+	has(p: Part) { return !this.lost.has(p); }
+
+	/** Takes a part off, like a shop mannequin, with a peg where it used to sit. */
+	detach(p: Part): THREE.Object3D {
+		this.lost.add(p);
+		const l = p === 'head' ? undefined : this.limb(p), o = !l ? this.head : 'shoulder' in l ? l.shoulder : l.hip, side = l?.side ?? 0, peg = shared('peg', () => T.metal('#aab0b5')), disc = shared('disc', () => T.plastic('#d8d2c4'));
+		const r = p === 'head' ? 0.05 : l && 'shoulder' in l ? 0.05 : 0.07, stump = new THREE.Group(), cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.012, 12), disc), pin = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 7), peg);
+		pin.position.y = 0.03;
+		stump.add(cap, pin);
+		stump.position.copy(o.position);
+		if (p === 'head') stump.position.y += 0.06; else if (p.startsWith('arm')) stump.rotation.z = -side * Math.PI / 2; else { stump.position.y -= 0.06; stump.rotation.z = Math.PI; }
+		o.parent!.add(stump);
+		if (p !== 'head') { const end = cap.clone(); if (p.startsWith('arm')) { end.rotation.z = Math.PI / 2; end.position.x = -side * 0.045; } else end.position.y = 0.03; o.add(end); }
+		return o;
+	}
+
 	private aimArm(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, k: number) {
 		const s = arm.shoulder.position, d = target.clone().sub(s);
 		const len = clamp(d.length(), 0.08, UPPER + FORE - 0.005);
@@ -474,6 +508,7 @@ export class Body {
 
 		// Legs and hips.
 		for (const leg of this.legs) {
+			if (!this.has(leg.side < 0 ? 'legL' : 'legR')) continue;
 			const p = ph + (leg.side > 0 ? 0 : Math.PI);
 			const amp = 0.55;
 			const hang = this.pose === 'dangle';
@@ -491,6 +526,7 @@ export class Body {
 		const hy = this.head.position.y + 0.5 * HEAD_H * this.headScale;
 		const k = 1 - Math.exp(-(this.pose === 'flail' ? 26 : 13) * dt);
 		for (const a of this.arms) {
+			if (!this.has(a.side < 0 ? 'armL' : 'armR')) continue;
 			const s = a.side, swing = Math.sin(ph + (s > 0 ? 0 : Math.PI));
 			let target = V(s * 0.24, -0.08, 0.05 - swing * 0.2 * st), pole = V(s * 0.3, -0.2, -1);
 			switch (this.pose) {
@@ -500,6 +536,9 @@ export class Body {
 				case 'hold': target = V(s * 0.155, hy + 0.035 + Math.sin(t * 5 + s) * 0.008, 0.045); pole = V(s, -0.25, 0.35); break;
 				case 'flail': target = V(s * 0.52, 0.58 + Math.sin(t * 21 + s) * 0.09, 0.12); pole = V(s * 0.2, -1, -0.3); break;
 				case 'rage': target = V(s * 0.34, 0.72 + Math.sin(t * 17 + s) * 0.05, 0.16); pole = V(s, -0.5, 0); break;
+				case 'guard': target = V(s * 0.075, hy - 0.03 + s * 0.035 + Math.sin(t * 2.2 + s) * 0.01, 0.3); pole = V(s, -0.9, 0.2); break;
+				case 'throw': target = V(s * 0.27, 0.86, s > 0 ? -0.05 : 0.12); pole = V(s, -0.4, -0.2); break;
+				case 'crawl': target = V(s * 0.3, -0.12 + Math.max(0, swing) * 0.22, 0.34 + swing * 0.2); pole = V(s, 0.3, -0.4); break;
 				case 'tray': target = V(s * 0.19, 0.23, 0.33); pole = V(s, -0.6, -0.3); break;
 				case 'phone': if (s > 0) { target = V(0.165, hy - 0.05, 0.05); pole = V(1, -0.6, 0.2); } else target = V(-0.24, 0.02, 0.05 + swing * -0.3 * st); break;
 				case 'dangle': target = s > 0 ? V(0.24 + Math.sin(t * 2.7) * 0.06, 0.66, 0.3) : V(-0.3, 0.8 + Math.sin(t * 1.3) * 0.03, 0.06); pole = V(s, 0, -0.4); break;
@@ -507,6 +546,8 @@ export class Body {
 			this.aimArm(a, target, pole, k);
 		}
 
+		if (!this.has('head')) { this.shadow.visible = this.root.position.y > -0.05; return; }
+		this.head.position.y = 0.6 + this.headLift;
 		// Head: squash spring, wobble, tracking.
 		this.squashV += (-this.squash * 420 - this.squashV * 15) * dt;
 		this.squash = clamp(this.squash + this.squashV * dt, -0.55, 0.4);

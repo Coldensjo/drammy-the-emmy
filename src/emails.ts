@@ -54,6 +54,10 @@ export const EMAILS: Email[] = [
 	{ from: '{a}, TV wall', subj: 'All the TVs', body: 'All 64 TVs in the shop show your inbox. Customers are reading along. Should I do something?', good: 'Unplug the cable', bad: ['Wave to them', 'Charge for tickets'] },
 	{ from: 'Customer', subj: 'Robot vacuum', body: 'Your robot vacuum ate my sock, my homework and most of a rug. Who is responsible?', good: 'Empty the dust box', bad: ['The rug', 'It was hungry'] },
 	{ from: '{a}, Till 1', subj: 'Priorities', body: 'I have a queue, a phone call and a fire. What do I do first?', good: 'The fire', bad: ['The phone', 'Take a break'] },
+	{ from: 'Pest Control', subj: 'Your rats', body: 'We came, we saw, they were bigger than us. Is there anything they do not like?', good: 'The spray', bad: ['Being ignored', 'The hammer'] },
+	{ from: '{a}, Building', subj: 'The planks', body: 'I put the wall planks up with two nails each. Four was not in the budget. Will they hold?', good: 'Bring more nails', bad: ['Use tape', 'Lean on them'] },
+	{ from: 'Building Safety', subj: 'Fire extinguisher', body: 'Yearly check: do you know where your fire extinguisher is?', good: 'Next to the phone', bad: ['On fire', 'We sold it'] },
+	{ from: 'Customer', subj: 'I am coming in person', body: 'Nobody answered my complaint from 1998. I have grown since then. When do you close on Friday?', good: '17:00 sharp', bad: ['We never close', 'Come at 16:59'] },
 ];
 
 /** From people who recently met the hammer. */

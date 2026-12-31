@@ -28,6 +28,8 @@ export interface Look {
 	glasses?: 'round' | 'square' | 'shades';
 	/** Bosses wear a jacket over the piké. */
 	boss?: boolean;
+	/** A customer: holiday shirt instead of a uniform. */
+	guest?: boolean;
 	shoes: string;
 	/** Index into VOICES. */
 	voice: number;

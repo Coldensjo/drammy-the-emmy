@@ -19,6 +19,43 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const HIT_AT = 0.085, HOLD = 0.055, BACK = 0.2;
 const UP = V(0, 1, 0);
 
+/** Built along z: the +z face is the one that lands. */
+export function hammerHead(kind: HammerKind): THREE.Group {
+	const g = new THREE.Group();
+	const add = (geo: THREE.BufferGeometry, m: THREE.Material, z = 0) => { const o = new THREE.Mesh(geo.rotateX(Math.PI / 2), m); o.position.z = z; g.add(o); return o; };
+	if (kind.id === 'mallet') {
+		add(loft([{ y: -0.085, rx: 0.05, rz: 0.05 }, { y: -0.07, rx: 0.056, rz: 0.056 }, { y: 0.07, rx: 0.056, rz: 0.056 }, { y: 0.085, rx: 0.05, rz: 0.05 }], 12), retro({ map: T.wood('#c99a5e', 14) }));
+		for (const z of [-0.058, 0.058]) add(new THREE.CylinderGeometry(0.059, 0.059, 0.013, 12), retro({ map: T.metal('#8d8f92') }), z);
+	} else if (kind.id === 'squeaky') {
+		const red = retro({ map: T.plastic('#e2342c') }), yellow = retro({ map: T.plastic('#f7cf2e') });
+		add(new THREE.CylinderGeometry(0.05, 0.05, 0.075, 12), red);
+		for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(i % 2 ? 0.05 : 0.064, i % 2 ? 0.064 : 0.05, 0.017, 12), yellow, s * (0.045 + i * 0.017));
+	} else if (kind.id === 'sledge') {
+		add(loft([{ y: -0.1, rx: 0.044, rz: 0.044, sq: 5 }, { y: -0.08, rx: 0.056, rz: 0.056, sq: 5 }, { y: 0.08, rx: 0.056, rz: 0.056, sq: 5 }, { y: 0.1, rx: 0.044, rz: 0.044, sq: 5 }], 8), retro({ map: T.metal('#6f767c') }));
+		add(new THREE.CylinderGeometry(0.047, 0.047, 0.205, 8), retro({ map: T.metal('#aab0b5') }));
+	} else {
+		add(loft([{ y: -0.095, rx: 0.045, rz: 0.045 }, { y: -0.08, rx: 0.06, rz: 0.06 }, { y: -0.045, rx: 0.052, rz: 0.052 }, { y: 0.045, rx: 0.052, rz: 0.052 }, { y: 0.08, rx: 0.06, rz: 0.06 }, { y: 0.095, rx: 0.045, rz: 0.045 }], 12), retro({ map: T.metal('#ffcf3a'), emissive: 0.25 }));
+		add(new THREE.CylinderGeometry(0.056, 0.056, 0.02, 12), retro({ map: T.metal('#b3202c') }));
+	}
+	return g;
+}
+
+/** A bare forearm from the wrist, along +y. Short sleeves are company policy. */
+export function forearm(skin: THREE.Material): THREE.Mesh {
+	return new THREE.Mesh(loft([{ y: 0.02, rx: 0.027, rz: 0.03 }, { y: 0.09, rx: 0.028, rz: 0.032 }, { y: 0.26, rx: 0.041, rz: 0.044 }, { y: 0.5, rx: 0.046, rz: 0.05 }], 10, 'none'), skin);
+}
+
+/** A right hand closed round something upright. */
+export function fist(skin: THREE.Material): THREE.Group {
+	const g = new THREE.Group();
+	g.add(new THREE.Mesh(loft([{ y: -0.05, rx: 0.026, rz: 0.03 }, { y: -0.03, rx: 0.037, rz: 0.041 }, { y: 0.03, rx: 0.038, rz: 0.042 }, { y: 0.05, rx: 0.027, rz: 0.031 }], 9), skin));
+	for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.036, 2, 6), skin); f.rotation.z = Math.PI / 2; f.position.set(-0.012, 0.036 - i * 0.024, 0.036); g.add(f); }
+	const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.04, 2, 6), skin);
+	thumb.position.set(-0.034, 0.03, 0.012); thumb.rotation.set(0.5, 0, 0.35);
+	g.add(thumb);
+	return g;
+}
+
 export class Hammer {
 	/** Child of the camera, so everything here is in view space. */
 	group = new THREE.Group();
@@ -34,7 +71,11 @@ export class Hammer {
 	private from = V();
 	private handPos = V(0.36, -0.3, -0.62);
 	private lower = 0;
-	private skin = retro({ map: skinTexture('#f0cbb0', 5) });
+	private away = 0;
+	/** Out of the way while you reach for something on the desk. */
+	aside = false;
+	/** Shared with whatever else you pick up. */
+	readonly skin = retro({ map: skinTexture('#f0cbb0', 5) });
 	hidden = false;
 	kind = HAMMERS[0];
 
@@ -43,38 +84,16 @@ export class Hammer {
 		this.handle = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 1, 7).translate(0, 0.5, 0), retro({ map: T.wood('#b8864e', 31) }));
 		this.group.add(this.hand, this.handle, this.head);
 		for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.022, 7), retro({ map: T.metal('#b9bec2') })); this.bands.push(b); this.group.add(b); }
-		// Fist around the handle, then a bare forearm heading off screen. Short sleeves are company policy.
-		this.hand.add(new THREE.Mesh(loft([{ y: -0.05, rx: 0.026, rz: 0.03 }, { y: -0.03, rx: 0.037, rz: 0.041 }, { y: 0.03, rx: 0.038, rz: 0.042 }, { y: 0.05, rx: 0.027, rz: 0.031 }], 9), skin));
-		for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.036, 2, 6), skin); f.rotation.z = Math.PI / 2; f.position.set(-0.012, 0.036 - i * 0.024, 0.036); this.hand.add(f); }
-		const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.04, 2, 6), skin);
-		thumb.position.set(-0.034, 0.03, 0.012); thumb.rotation.set(0.5, 0, 0.35);
-		this.hand.add(thumb);
-		const arm = new THREE.Group();
+		const arm = forearm(skin);
 		arm.rotation.set(-2.15, 0, 0.38);
-		arm.add(new THREE.Mesh(loft([{ y: 0.02, rx: 0.027, rz: 0.03 }, { y: 0.09, rx: 0.028, rz: 0.032 }, { y: 0.26, rx: 0.041, rz: 0.044 }, { y: 0.5, rx: 0.046, rz: 0.05 }], 10, 'none'), skin));
-		this.hand.add(arm);
+		this.hand.add(fist(skin), arm);
 		this.set(this.kind);
 	}
 
 	set(kind: HammerKind) {
 		this.kind = kind;
 		this.head.clear();
-		const add = (g: THREE.BufferGeometry, m: THREE.Material, z = 0) => { const o = new THREE.Mesh(g.rotateX(Math.PI / 2), m); o.position.z = z; this.head.add(o); return o; };
-		// Built along z: the +z face is the one that lands.
-		if (kind.id === 'mallet') {
-			add(loft([{ y: -0.085, rx: 0.05, rz: 0.05 }, { y: -0.07, rx: 0.056, rz: 0.056 }, { y: 0.07, rx: 0.056, rz: 0.056 }, { y: 0.085, rx: 0.05, rz: 0.05 }], 12), retro({ map: T.wood('#c99a5e', 14) }));
-			for (const z of [-0.058, 0.058]) add(new THREE.CylinderGeometry(0.059, 0.059, 0.013, 12), retro({ map: T.metal('#8d8f92') }), z);
-		} else if (kind.id === 'squeaky') {
-			const red = retro({ map: T.plastic('#e2342c') }), yellow = retro({ map: T.plastic('#f7cf2e') });
-			add(new THREE.CylinderGeometry(0.05, 0.05, 0.075, 12), red);
-			for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(i % 2 ? 0.05 : 0.064, i % 2 ? 0.064 : 0.05, 0.017, 12), yellow, s * (0.045 + i * 0.017));
-		} else if (kind.id === 'sledge') {
-			add(loft([{ y: -0.1, rx: 0.044, rz: 0.044, sq: 5 }, { y: -0.08, rx: 0.056, rz: 0.056, sq: 5 }, { y: 0.08, rx: 0.056, rz: 0.056, sq: 5 }, { y: 0.1, rx: 0.044, rz: 0.044, sq: 5 }], 8), retro({ map: T.metal('#6f767c') }));
-			add(new THREE.CylinderGeometry(0.047, 0.047, 0.205, 8), retro({ map: T.metal('#aab0b5') }));
-		} else {
-			add(loft([{ y: -0.095, rx: 0.045, rz: 0.045 }, { y: -0.08, rx: 0.06, rz: 0.06 }, { y: -0.045, rx: 0.052, rz: 0.052 }, { y: 0.045, rx: 0.052, rz: 0.052 }, { y: 0.08, rx: 0.06, rz: 0.06 }, { y: 0.095, rx: 0.045, rz: 0.045 }], 12), retro({ map: T.metal('#ffcf3a'), emissive: 0.25 }));
-			add(new THREE.CylinderGeometry(0.056, 0.056, 0.02, 12), retro({ map: T.metal('#b3202c') }));
-		}
+		this.head.add(hammerHead(kind));
 	}
 
 	/** Your arm follows your photo. */
@@ -84,7 +103,7 @@ export class Hammer {
 		u.value = skinTexture(color, 5);
 	}
 
-	get ready() { return this.t < 0 || this.t > HIT_AT + HOLD + 0.06; }
+	get ready() { return !this.hidden && this.lower < 0.45 && (this.t < 0 || this.t > HIT_AT + HOLD + 0.06); }
 
 	/** Aims at a point in view space and calls back at the moment of impact. */
 	swing(target: THREE.Vector3, onHit: () => void) {
@@ -97,8 +116,10 @@ export class Hammer {
 	}
 
 	update(dt: number, aim: THREE.Vector2, time: number) {
-		this.lower = damp(this.lower, this.hidden ? 1 : 0, 9, dt);
-		const rest = V(0.44 + aim.x * 0.08, -0.34 + aim.y * 0.04 + Math.sin(time * 1.6) * 0.004 - this.lower * 0.55, -0.62);
+		this.group.visible = this.lower < 0.97;
+		this.lower = damp(this.lower, this.hidden ? 1 : 0, 13, dt);
+		this.away = damp(this.away, this.aside && this.t < 0 ? 1 : 0, 10, dt);
+		const rest = V(0.44 + aim.x * 0.08 + this.away * 0.06, -0.34 + aim.y * 0.04 + Math.sin(time * 1.6) * 0.004 - this.lower * 0.7 - this.away * 0.17, -0.62);
 		const restHead = V(rest.x - 0.05 + aim.x * 0.05, rest.y + 0.29, rest.z - 0.16);
 		let strike = 0;
 		if (this.t >= 0) {
