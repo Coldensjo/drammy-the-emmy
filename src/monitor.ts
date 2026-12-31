@@ -1,4 +1,4 @@
-// The CRT on the desk, and DrämOS 97: a tiny immediate-mode window toolkit painted on a canvas.
+// The monitor on the desk, and DrämOS 97: a tiny immediate-mode window toolkit painted on a canvas.
 import * as THREE from 'three';
 import { loft, surface } from './geo.ts';
 import { retro, type View } from './render.ts';
@@ -9,13 +9,15 @@ import { clamp, damp } from './util.ts';
 export const SW = 640, SH = 480;
 type Ctx = CanvasRenderingContext2D;
 
-export interface Region { id: string; x: number; y: number; w: number; h: number; act: () => void; hot?: boolean }
+export interface Region { id: string; x: number; y: number; w: number; h: number; /** px is where it was clicked. */ act: (px?: number) => void; /** Left and right arrow keys. */ step?: (by: number) => void }
 
 export class Ui {
 	regions: Region[] = [];
 	hover = '';
 	focus = '';
 	down = '';
+	/** Where the pointer is, in canvas pixels. */
+	px = -1;
 	/** Set when the arrow keys were used last, so the focus ring only shows when it helps. */
 	keys = false;
 	constructor(public x: Ctx) { }
@@ -94,6 +96,21 @@ export class Ui {
 		if (!o.disabled) this.regions.push({ id, x: x0, y: y0, w, h, act });
 	}
 
+	/** One line of a form: label, then a value to flip through. Click the left half to go back, the right half to go on. */
+	stepper(id: string, x0: number, y0: number, w: number, h: number, label: string, value: string, step: (by: number) => void, o: { swatch?: string; labelW?: number } = {}) {
+		const x = this.x, lw = o.labelW ?? 84, bx = x0 + lw, bw = w - lw, on = this.hover === id, key = this.keys && this.focus === id, left = on && this.px < bx + bw / 2, b = h - 2;
+		this.text(label, x0, y0 + h / 2 + 7, { size: 24, color: key ? '#0a2a86' : '#111' });
+		this.bevel(bx + b, y0, bw - b * 2, b, true, key ? '#fff3b8' : on ? '#eef3fb' : '#fff');
+		for (const s of [0, 1]) {
+			const ax = s ? bx + bw - b : bx, hot = on && left === !s;
+			this.bevel(ax, y0, b, b, this.down === id && hot, hot ? '#dfe6f2' : '#c9c9c9');
+			x.fillStyle = '#111'; x.beginPath(); x.moveTo(ax + b * (s ? 0.36 : 0.64), y0 + b * 0.26); x.lineTo(ax + b * (s ? 0.7 : 0.3), y0 + b * 0.5); x.lineTo(ax + b * (s ? 0.36 : 0.64), y0 + b * 0.74); x.fill();
+		}
+		if (o.swatch) { x.fillStyle = '#111'; x.fillRect(bx + b + 7, y0 + 5, b * 1.4, b - 10); x.fillStyle = o.swatch; x.fillRect(bx + b + 8, y0 + 6, b * 1.4 - 2, b - 12); }
+		this.text(value, bx + bw / 2 + (o.swatch ? 14 : 0), y0 + h / 2 + 7, { size: 24, align: 'center' });
+		this.regions.push({ id, x: bx, y: y0, w: bw, h: b, step, act: px => step(px !== undefined && px < bx + bw / 2 ? -1 : 1) });
+	}
+
 	bar(x0: number, y0: number, w: number, h: number, k: number, color: string) {
 		this.bevel(x0, y0, w, h, true, '#fff');
 		const n = Math.floor((w - 8) / 11), on = Math.round(clamp(k) * n);
@@ -140,6 +157,8 @@ export class Ui {
 		this.focus = this.regions[i < 0 ? (dir > 0 ? 0 : this.regions.length - 1) : (i + dir + this.regions.length) % this.regions.length].id;
 	}
 	press() { this.regions.find(r => r.id === this.focus)?.act(); }
+	/** Left and right change a form line. Returns false when there is none in focus. */
+	step(by: number) { const r = this.keys ? this.regions.find(k => k.id === this.focus && k.step) : undefined; r?.step!(by); return !!r; }
 }
 
 export class Monitor {
@@ -163,38 +182,40 @@ export class Monitor {
 		this.group.position.set(-0.43, DESK_Y, -0.985);
 		this.group.rotation.y = this.baseY = 0.27;
 
-		const beige = retro({ map: T.plastic('#d3ccb4') }), dark = retro({ map: T.plastic('#a9a28b') });
+		const shell = retro({ map: T.plastic('#1b1c20') }), dark = retro({ map: T.plastic('#2a2c31') });
 		const add = (g: THREE.BufferGeometry, m: THREE.Material, px: number, py: number, pz: number) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); this.group.add(o); return o; };
 		const cy = 0.355, W = this.W, H = this.H;
-		// Bezel: four bars round the glass, then the big tube behind.
-		add(new THREE.BoxGeometry(W + 0.11, 0.045, 0.07, 6, 1, 1), beige, 0, cy + H / 2 + 0.02, 0);
-		add(new THREE.BoxGeometry(W + 0.11, 0.068, 0.07, 6, 1, 1), beige, 0, cy - H / 2 - 0.032, 0);
-		for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.058, H + 0.09, 0.07, 1, 6, 1), beige, s * (W / 2 + 0.027), cy - 0.006, 0);
-		const back = add(loft([{ y: 0, rx: 0.335, rz: 0.262, sq: 12 }, { y: 0.12, rx: 0.33, rz: 0.255, sq: 10 }, { y: 0.34, rx: 0.2, rz: 0.17, cz: 0.02, sq: 6 }, { y: 0.4, rx: 0.19, rz: 0.16, cz: 0.02, sq: 6 }], 16), beige, 0, cy, -0.02);
-		back.rotation.x = -Math.PI / 2;
-		add(loft([{ y: 0, rx: 0.17, rz: 0.15 }, { y: 0.02, rx: 0.17, rz: 0.15 }, { y: 0.05, rx: 0.09, rz: 0.08 }, { y: 0.1, rx: 0.08, rz: 0.08 }], 12), dark, 0, 0, -0.12);
-		add(new THREE.BoxGeometry(0.022, 0.014, 0.012), retro({ color: '#58ff6a', unlit: true }), W / 2 - 0.01, cy - H / 2 - 0.036, 0.034);
-		for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.026, 0.012, 0.01), dark, W / 2 - 0.09 - i * 0.036, cy - H / 2 - 0.036, 0.035);
-		const [lc, lx] = canvas(96, 24);
-		lx.fillStyle = '#d3ccb4'; lx.fillRect(0, 0, 96, 24); lx.fillStyle = '#4a4636'; lx.font = '20px Jersey'; lx.fillText('DRÄMTRON', 6, 18);
-		add(new THREE.PlaneGeometry(0.12, 0.03), retro({ map: toTexture(lc, false, true) }), -W / 2 + 0.075, cy - H / 2 - 0.034, 0.0355);
-		// Sticky note on the bezel.
-		const [nc, nx] = canvas(64, 64);
-		nx.fillStyle = '#ffe75e'; nx.fillRect(0, 0, 64, 64); nx.fillStyle = '#2a2a2a'; nx.font = '19px Jersey'; nx.fillText('pw:', 6, 20); nx.fillText('hammer', 4, 38); nx.fillText('123', 6, 56);
-		const note = add(new THREE.PlaneGeometry(0.075, 0.075), retro({ map: toTexture(nc, false, true) }), W / 2 + 0.032, cy + H / 2 - 0.01, 0.038);
-		note.rotation.z = -0.12;
+		// A flat black office screen: thin frame, slab of a back, pole and foot.
+		add(new THREE.BoxGeometry(W + 0.05, 0.026, 0.04, 6, 1, 1), shell, 0, cy + H / 2 + 0.012, 0);
+		add(new THREE.BoxGeometry(W + 0.05, 0.05, 0.04, 6, 1, 1), shell, 0, cy - H / 2 - 0.024, 0);
+		for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.026, H + 0.06, 0.04, 1, 6, 1), shell, s * (W / 2 + 0.012), cy - 0.006, 0);
+		add(new THREE.BoxGeometry(W + 0.05, H + 0.07, 0.02, 4, 4, 1), shell, 0, cy - 0.012, -0.03);
+		add(new THREE.BoxGeometry(0.34, 0.26, 0.04), dark, 0, cy - 0.01, -0.055);
+		add(new THREE.BoxGeometry(0.07, 0.3, 0.035), dark, 0, 0.16, -0.075);
+		add(loft([{ y: 0, rx: 0.15, rz: 0.1, sq: 5 }, { y: 0.012, rx: 0.147, rz: 0.097, sq: 5 }], 14), dark, 0, 0, -0.04);
+		add(new THREE.BoxGeometry(0.018, 0.005, 0.004), retro({ color: '#58c8ff', unlit: true }), 0, cy - H / 2 - 0.041, 0.021);
+		const label = (w: number, h: number, pw: number, ph: number, px: number, py: number, pz: number, draw: (x: Ctx) => void) => { const [lc, lx] = canvas(w, h); draw(lx); return add(new THREE.PlaneGeometry(pw, ph), retro({ map: toTexture(lc, false, true) }), px, py, pz); };
+		label(96, 24, 0.1, 0.025, 0, cy - H / 2 - 0.023, 0.0205, x => { x.fillStyle = '#1b1c20'; x.fillRect(0, 0, 96, 24); x.fillStyle = '#b8bcc2'; x.font = '20px Jersey'; x.textAlign = 'center'; x.fillText('DRÄMTRON', 48, 18); });
+		// Whose screen this is, in case anyone wondered.
+		label(80, 26, 0.1, 0.0325, W / 2 - 0.045, cy - H / 2 - 0.024, 0.0207, x => { x.fillStyle = '#f6f6f3'; x.fillRect(0, 0, 80, 26); x.fillStyle = '#111'; x.font = '25px Jersey'; x.textAlign = 'center'; x.fillText('EMMY', 40, 21); });
+		const note = label(96, 96, 0.088, 0.088, W / 2 + 0.052, cy + H / 2 - 0.075, 0.023, x => {
+			x.fillStyle = '#7cc4ee'; x.fillRect(0, 0, 96, 96); x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(0, 0, 96, 16);
+			x.fillStyle = '#16283a'; x.font = '23px Jersey'; x.textAlign = 'center'; x.fillText('PRIORITERA', 48, 32); x.fillText('RÄTT!', 48, 52);
+			x.fillStyle = '#8fd23f'; x.beginPath(); x.arc(48, 74, 15, 0, 7); x.fill(); x.fillStyle = '#16283a'; x.fillRect(42, 67, 3, 5); x.fillRect(51, 67, 3, 5); x.strokeStyle = '#16283a'; x.lineWidth = 2.5; x.beginPath(); x.arc(48, 75, 8, 0.3, 2.84); x.stroke();
+		});
+		note.rotation.z = -0.06;
 
 		const bulge = (depth: number) => surface(9, 12, (u, v) => {
 			const a = (u - 0.5) * 2, b = (v - 0.5) * 2;
 			return new THREE.Vector3(a * W / 2, b * H / 2, depth * (1 - a * a * 0.55) * (1 - b * b * 0.55));
 		});
-		const black = add(bulge(0.022), retro({ color: '#050608', unlit: true }), 0, cy, 0.004);
+		const black = add(bulge(0.004), retro({ color: '#050608', unlit: true }), 0, cy, 0.012);
 		black.name = 'tube';
 		this.mat = view.crtMaterial(this.tex);
-		this.glass = new THREE.Mesh(bulge(0.022), this.mat);
+		this.glass = new THREE.Mesh(bulge(0.004), this.mat);
 		this.glass.matrixAutoUpdate = false;
 		view.screenScene.add(this.glass);
-		this.glass.userData.at = new THREE.Vector3(0, cy, 0.006);
+		this.glass.userData.at = new THREE.Vector3(0, cy, 0.016);
 	}
 
 	/** Where to look for the full-screen menu view. */

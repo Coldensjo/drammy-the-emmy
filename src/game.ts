@@ -2,65 +2,68 @@
 import * as THREE from 'three';
 import { yelp, type Audio } from './audio.ts';
 import { Colleague, freeSlot } from './colleague.ts';
-import { EMAILS, FOLLOW_UPS, REPLY_BAD, REPLY_GOOD, type Email } from './emails.ts';
+import { EMAILS, FOLLOW_UPS, REPLY_BAD, REPLY_GOOD, address, type Email } from './emails.ts';
 import { Hammer } from './hammer.ts';
 import type { Hud } from './hud.ts';
 import type { Monitor } from './monitor.ts';
 import { ROOM, type Office, type SpotId } from './office.ts';
-import { FINALE_LINES, PEOPLE } from './people.ts';
+import type { Look } from './looks.ts';
+import { ACTS, BOSSES, BOSS_LINES, STAFF, bossVoice, moans, pains, type Act, type Person } from './people.ts';
 import { retro, type View } from './render.ts';
 import type { Grade } from './storage.ts';
 import { painted } from './textures.ts';
 import { starShape } from './geo.ts';
 import { clamp, lerp, pick, rand, shuffle, weighted } from './util.ts';
 
-type Who = keyof typeof PEOPLE;
-
 export interface Day {
 	name: string; sv: string; memo: string;
 	secs: number;
 	every: [number, number];
 	max: number;
-	who: Partial<Record<Who, number>>;
+	/** What people get up to, and how often. */
+	acts: Partial<Record<Act, number>>;
+	/** Chance that someone with a question is in a hurry. */
+	brisk: number;
 	spots: SpotId[];
 	mailEvery: number;
 	quota: number;
 	drain: number;
 	phone: boolean;
-	news: { who: Who; tip: string }[];
+	news: Act[];
 }
 
-const DOORS: SpotId[] = ['hall', 'kitchen', 'wc'];
+const DOORS: SpotId[] = ['shop', 'fika', 'wc'];
+const BOXES: SpotId[] = ['counter', 'pallet'];
 export const DAYS: Day[] = [
 	{
-		name: 'Monday', sv: 'Måndag', secs: 75, every: [4.2, 2.7], max: 3, who: { kenneth: 5, gunilla: 4 }, spots: DOORS, mailEvery: 13, quota: 4, drain: 3.4, phone: false,
-		memo: 'Answer your email with 1, 2 and 3. Colleagues will come with questions. Click them on the head.',
-		news: [{ who: 'kenneth', tip: 'Drämma him.' }, { who: 'gunilla', tip: 'Drämma her.' }],
+		name: 'Monday', sv: 'Måndag', secs: 75, every: [4.2, 2.7], max: 3, acts: { walk: 9 }, brisk: 0, spots: DOORS, mailEvery: 13, quota: 4, drain: 3.4, phone: false,
+		memo: 'Answer your email with 1, 2 and 3. Colleagues will come in from the shop with questions. Click them on the head.',
+		news: ['walk'],
 	},
 	{
-		name: 'Tuesday', sv: 'Tisdag', secs: 85, every: [3.5, 2.3], max: 4, who: { kenneth: 4, gunilla: 3, magnus: 5, birgitta: 1.6 }, spots: [...DOORS, 'cubicleL', 'cubicleR'], mailEvery: 12, quota: 5, drain: 3.8, phone: true,
-		memo: 'The new intern starts today. Birgitta has been baking. If the phone rings, you know what to do.',
-		news: [{ who: 'magnus', tip: 'Fast. Check under the desk.' }, { who: 'birgitta', tip: 'NOT her! She has buns.' }],
+		name: 'Tuesday', sv: 'Tisdag', secs: 85, every: [3.5, 2.3], max: 4, acts: { walk: 9.8, desk: 2.2, buns: 1.6 }, brisk: 0.28, spots: [...DOORS, ...BOXES], mailEvery: 12, quota: 5, drain: 3.8, phone: true,
+		memo: 'Big delivery today, so look behind the boxes. Someone has been baking. If the phone rings, you know what to do.',
+		news: ['desk', 'buns'],
 	},
 	{
-		name: 'Wednesday', sv: 'Onsdag', secs: 95, every: [3.1, 2.0], max: 4, who: { kenneth: 3, gunilla: 3, magnus: 3, svenake: 3, ulf: 3, birgitta: 1.3 }, spots: [...DOORS, 'cubicleL', 'cubicleR', 'storage'], mailEvery: 11.5, quota: 6, drain: 4.2, phone: true,
-		memo: 'Maintenance is in the building. IT is in the ceiling. Nobody knows why.',
-		news: [{ who: 'svenake', tip: 'Hard hat: needs two hits.' }, { who: 'ulf', tip: 'Drops from the ceiling.' }],
+		name: 'Wednesday', sv: 'Onsdag', secs: 95, every: [3.1, 2.0], max: 4, acts: { walk: 7.7, desk: 1.3, box: 3, roof: 3, buns: 1.3 }, brisk: 0.22, spots: [...DOORS, ...BOXES, 'fridge'], mailEvery: 11.5, quota: 6, drain: 4.2, phone: true,
+		memo: 'New cables are going in above the ceiling. Also, somebody has worked out what cardboard is good for.',
+		news: ['box', 'roof'],
 	},
 	{
-		name: 'Thursday', sv: 'Torsdag', secs: 100, every: [2.8, 1.8], max: 5, who: { kenneth: 3, gunilla: 2, magnus: 3, svenake: 2, ulf: 2, jessica: 4, birgitta: 1.1, goran: 1.8 }, spots: [...DOORS, 'cubicleL', 'cubicleR', 'storage', 'lift'], mailEvery: 11, quota: 6, drain: 4.6, phone: true,
-		memo: 'Göran is walking the floor today. Do not hit Göran. Do not hit anyone while Göran is looking.',
-		news: [{ who: 'jessica', tip: 'Runs. Be quick.' }, { who: 'goran', tip: 'The Boss. Look busy: answer mail!' }],
+		name: 'Thursday', sv: 'Torsdag', secs: 100, every: [2.8, 1.8], max: 5, acts: { walk: 6.7, desk: 1.3, box: 2, roof: 2, run: 4, buns: 1.1, boss: 1.8 }, brisk: 0.24, spots: [...DOORS, ...BOXES, 'fridge', 'stock'], mailEvery: 11, quota: 6, drain: 4.6, phone: true,
+		memo: 'Campaign day, so expect running. Nerko and Tuka are walking the floor. Do not hit them. Do not hit anyone while they are looking.',
+		news: ['run', 'boss'],
 	},
 	{
-		name: 'Friday', sv: 'Fredag', secs: 105, every: [2.7, 1.75], max: 5, who: { kenneth: 2, gunilla: 2, magnus: 3, svenake: 2, ulf: 2, jessica: 3, patrik: 3.4, birgitta: 1.1, goran: 1.2 }, spots: [...DOORS, 'cubicleL', 'cubicleR', 'storage', 'lift'], mailEvery: 11, quota: 7, drain: 4.6, phone: true,
-		memo: 'Almost weekend. We have hired a consultant to find out why everyone has a headache.',
-		news: [{ who: 'patrik', tip: 'Dodges your first swing.' }, { who: 'goran', tip: 'Wants a word at 16:45...' }],
+		name: 'Friday', sv: 'Fredag', secs: 105, every: [2.7, 1.75], max: 5, acts: { walk: 5.6, desk: 1.4, box: 2, roof: 2, run: 3, duck: 3.4, buns: 1.1, boss: 1.2 }, brisk: 0.28, spots: [...DOORS, ...BOXES, 'fridge', 'stock'], mailEvery: 11, quota: 7, drain: 4.6, phone: true,
+		memo: 'Almost weekend. Some of your colleagues have started training. Nerko and Tuka want a word at 16:45.',
+		news: ['duck'],
 	},
 ];
 
 const OVERTIME: Day = {
-	name: 'Overtime', sv: 'Övertid', secs: Infinity, every: [3.4, 0.95], max: 7, who: {}, spots: [...DOORS, 'cubicleL', 'cubicleR', 'storage', 'lift'], mailEvery: 11, quota: 0, drain: 4.4, phone: true, memo: '', news: [],
+	name: 'Overtime', sv: 'Övertid', secs: Infinity, every: [3.4, 0.95], max: 7, acts: {}, brisk: 0.3, spots: [...DOORS, ...BOXES, 'fridge', 'stock'], mailEvery: 11, quota: 0, drain: 4.4, phone: true, memo: '', news: [],
 };
 
 export interface Report {
@@ -73,7 +76,7 @@ export interface OpenMail { mail: Email; answers: { text: string; good: boolean 
 interface Bit { m: THREE.Object3D; v: THREE.Vector3; spin: THREE.Vector3; left: number; bounce: boolean }
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const FINALE_HP = 12;
+const FINALE_HP = 6;
 
 export class Game {
 	people: Colleague[] = [];
@@ -90,8 +93,11 @@ export class Game {
 	inbox: OpenMail[] = [];
 	feedback = { text: '', good: true, left: 0 };
 	time = 0;
-	watched = false;
-	finale: Colleague | null = null;
+	/** The boss who is looking right now, if any. */
+	watcher?: Colleague;
+	/** Friday 16:45: both bosses, until they give up. */
+	bosses: Colleague[] = [];
+	inFinale = false;
 	stats = { hits: 0, timed: 0, swings: 0, reaction: 0, best: 99, maxCombo: 0, mails: 0, complaints: 0, missed: 0 };
 	shake = 0;
 	private freeze = 0;
@@ -100,6 +106,9 @@ export class Game {
 	private nextMail = 3;
 	private mailPool: Email[] = [];
 	private followUps: Email[] = [];
+	/** Everyone gets a turn before anyone gets two. */
+	private queue: Person[] = [];
+	private second?: { person: Person; left: number };
 	private lastSpecial: Record<string, number> = {};
 	private phoneAt = 20;
 	private phoneLeft = 0;
@@ -125,7 +134,7 @@ export class Game {
 	private ray = new THREE.Raycaster();
 	onEnd: (r: Report) => void = () => { };
 
-	constructor(private view: View, private office: Office, private hammer: Hammer, private audio: Audio, private hud: Hud, private monitor: Monitor, private opt: { shake: boolean }) { }
+	constructor(private view: View, private office: Office, private hammer: Hammer, private audio: Audio, private hud: Hud, private monitor: Monitor, private opt: { shake: boolean }, private lookOf: (id: string) => Look) { }
 
 	/* ------------------------------------------------------------ lifecycle */
 
@@ -137,11 +146,13 @@ export class Game {
 		for (const d of this.dents) d.removeFromParent();
 		this.dents = [];
 		this.inbox = [];
-		this.finale = null;
+		this.bosses = [];
+		this.second = undefined;
+		this.inFinale = false;
 		this.office.phoneRinging = false;
 		this.running = false;
 		this.over = false;
-		this.watched = false;
+		this.watcher = undefined;
 	}
 
 	start(dayIndex: number, overtime = false) {
@@ -154,7 +165,8 @@ export class Game {
 		this.nextSpawn = 1.6; this.nextMail = 4; this.phoneAt = rand(18, 30); this.phoneLeft = 0;
 		this.mailPool = shuffle([...EMAILS]);
 		this.followUps = [];
-		this.lastSpecial = { birgitta: -8, goran: -14 };
+		this.lastSpecial = { buns: -8, boss: -14 };
+		this.queue = [];
 		this.feedback.left = 0;
 		this.endT = 0; this.spawned = 0; this.freeze = 0; this.slowmo = 0; this.lastTick = 0;
 		this.hud.clear();
@@ -162,6 +174,7 @@ export class Game {
 		this.running = true;
 	}
 
+	get watched() { return !!this.watcher; }
 	get progress() { return this.overtime ? clamp(this.time / 210) : clamp(this.time / this.day.secs); }
 	get mult() { return Math.min(4, 1 + Math.floor(this.combo / 4) * 0.5); }
 	get hour() {
@@ -178,79 +191,100 @@ export class Game {
 
 	/* -------------------------------------------------------------- spawning */
 
-	private roster(): Partial<Record<Who, number>> {
-		if (!this.overtime) return this.day.who;
-		const t = this.time, w: Partial<Record<Who, number>> = { kenneth: 4, gunilla: 3 };
-		if (t > 15) w.magnus = 4;
-		if (t > 25) w.birgitta = 1.3;
-		if (t > 35) w.svenake = 2.5;
-		if (t > 48) w.ulf = 2.5;
-		if (t > 62) w.jessica = 3.5;
-		if (t > 75) w.goran = 1.3;
-		if (t > 90) w.patrik = 3;
+	private roster(): Partial<Record<Act, number>> {
+		if (!this.overtime) return this.day.acts;
+		const t = this.time, w: Partial<Record<Act, number>> = { walk: 8 };
+		if (t > 15) w.desk = 1.8;
+		if (t > 25) w.buns = 1.3;
+		if (t > 35) w.box = 2.5;
+		if (t > 48) w.roof = 2.5;
+		if (t > 62) w.run = 3.5;
+		if (t > 75) w.boss = 1.3;
+		if (t > 90) w.duck = 3;
 		return w;
 	}
 
-	private spawn() {
-		const roster = { ...this.roster() }, on = (id: string) => this.people.some(p => p.person.id === id && p.state !== 'gone');
-		if (on('birgitta') || this.time - (this.lastSpecial.birgitta ?? 0) < 17) delete roster.birgitta;
-		if (on('goran') || this.time - (this.lastSpecial.goran ?? 0) < 24 || this.progress > 0.88 && !this.overtime) delete roster.goran;
-		if (this.people.some(p => p.spot.id === 'ceiling')) delete roster.ulf;
-		if (!Object.keys(roster).length) return false;
-		const id = weighted(roster) as Who;
-		const busy = (s: SpotId) => this.people.some(p => p.spot.id === s && (p.state === 'enter' || s === 'desk' || s === 'ceiling'));
-		let options: SpotId[] = this.day.spots.filter(s => !busy(s));
-		if (id === 'ulf') options = busy('ceiling') ? [] : ['ceiling'];
-		else if (id === 'goran') options = busy('lift') ? ['hall'] : ['lift'];
-		else if (id === 'birgitta') options = ['kitchen'];
-		else if (id === 'magnus' && Math.random() < 0.45 && !busy('desk')) options = ['desk'];
-		if (this.spawned === 0 && !this.overtime) options = ['hall'];
-		if (!options.length) return false;
-		const spot = this.office.spots[pick(options)];
-		const taken = new Set(this.people.filter(p => p.alive || p.state === 'stun').map(p => p.slot));
-		const slot = freeSlot(taken, spot, PEOPLE[id].look.height < 0.9), face = this.freeFace(id);
-		if (slot < 0 || face < 0) return false;
-		const c = new Colleague(PEOPLE[id], spot, slot, this.view.scene, face);
-		c.speedUp = lerp(1, 1.3, this.progress) * (this.overtime ? 1.05 : 1);
+	/** Nobody meets themselves in the back room. */
+	private present(p: Person) { return this.people.some(c => c.person === p && c.state !== 'gone'); }
+	private nextPerson(): Person | undefined {
+		if (!this.queue.some(p => !this.present(p))) this.queue.push(...shuffle(STAFF.filter(p => !this.queue.includes(p))));
+		const i = this.queue.findIndex(p => !this.present(p));
+		return i < 0 ? undefined : this.queue.splice(i, 1)[0];
+	}
+
+	private enter(person: Person, act: Act, at: SpotId, slot: number, finale = false): Colleague {
+		const spot = this.office.spots[at], c = new Colleague(person, this.lookOf(person.id), act, spot, slot, this.view.scene, finale), pan = this.pan(c.pos);
 		this.people.push(c);
-		this.lastSpecial[id] = this.time;
-		this.spawned++;
-		const pan = this.pan(c.pos);
 		if (spot.sound === 'door') this.audio.door(pan, true);
 		else if (spot.sound === 'lift') this.audio.lift(pan);
 		else if (spot.sound === 'locker') this.audio.locker(pan);
 		else if (spot.sound === 'tile') this.audio.tile(pan);
 		else this.audio.popup(pan);
-		return true;
+		return c;
 	}
 
-	/** Nobody meets themselves in the corridor. */
-	private freeFace(id: Who): number {
-		const out = [0, ...(PEOPLE[id].doubles ?? []).map((_, i) => i + 1)].filter(f => !this.people.some(p => p.person.id === id && p.face === f));
-		return out.length ? out[0] === 0 && Math.random() < 0.6 ? 0 : pick(out) : -1;
+	private taken() { return new Set(this.people.filter(p => p.alive || p.state === 'stun').map(p => p.slot)); }
+
+	private spawn() {
+		const roster = { ...this.roster() }, on = (act: Act) => this.people.some(p => p.act === act && p.state !== 'gone');
+		if (on('buns') || this.time - (this.lastSpecial.buns ?? 0) < 17) delete roster.buns;
+		if (on('boss') || this.time - (this.lastSpecial.boss ?? 0) < 24 || this.progress > 0.88 && !this.overtime) delete roster.boss;
+		const busy = (s: SpotId) => this.people.some(p => p.spot.id === s && (p.state === 'enter' || s === 'desk' || s === 'ceiling'));
+		if (busy('ceiling')) delete roster.roof;
+		if (busy('desk')) delete roster.desk;
+		if (!Object.keys(roster).length) return false;
+		const act = weighted(roster) as Act;
+		let options: SpotId[] = this.day.spots.filter(s => !busy(s));
+		if (act === 'roof') options = ['ceiling'];
+		else if (act === 'desk') options = ['desk'];
+		else if (act === 'boss') options = [busy('stock') ? 'shop' : 'stock'];
+		else if (act === 'buns') options = ['fika'];
+		if (this.spawned === 0 && !this.overtime) options = ['shop'];
+		if (!options.length) return false;
+		const at = pick(options), slot = freeSlot(this.taken(), this.office.spots[at]);
+		if (slot < 0) return false;
+		const person = act === 'boss' ? pick(BOSSES) : this.nextPerson();
+		if (!person) return false;
+		const c = this.enter(person, act, at, slot);
+		if (act === 'walk' && Math.random() < this.day.brisk) c.speed *= 1.7;
+		c.speedUp = lerp(1, 1.3, this.progress) * (this.overtime ? 1.05 : 1);
+		this.lastSpecial[act] = this.time;
+		this.spawned++;
+		return true;
 	}
 
 	private startFinale() {
 		for (const p of this.people) if (p.alive) { p.leave(); this.hud.unbubble(p); }
-		const c = new Colleague({ ...PEOPLE.goran, hp: FINALE_HP, friendly: false, speed: 1.05 }, this.office.spots.lift, 2, this.view.scene);
-		c.finale = true;
-		this.people.push(c);
-		this.finale = c;
-		this.watched = false;
+		// If one of them happens to be here already, they are on their way out.
+		for (const p of this.people.filter(p => p.act === 'boss')) { this.hud.unbubble(p); p.dispose(); }
+		this.people = this.people.filter(p => p.act !== 'boss');
+		const [first, second] = shuffle([...BOSSES]);
+		this.inFinale = true;
+		this.watcher = undefined;
+		this.enterBoss(first, 'stock', 3);
+		this.second = { person: second, left: 2.6 };
 		// Second wind: nobody should reach the last fight with nothing left.
 		this.patience = Math.min(100, this.patience + 25);
-		this.audio.lift(0.5);
 		this.audio.music.start(168, 2);
-		this.hud.banner('16:45. Göran wants your weekend. HIT HIM!', 4, 'boss');
-		this.nextSpawn = 6;
-		setTimeout(() => this.finale === c && c.state !== 'gone' && this.finaleLine(0), 1300);
+		this.hud.banner(`16:45. ${BOSSES.map(b => b.name).join(' and ')} want your weekend. HIT THEM!`, 4, 'boss');
+		this.nextSpawn = 7;
 	}
 
-	private finaleLine(i: number) {
-		const c = this.finale;
-		if (!c) return;
-		this.audio.say(`goran.finale.${i}`, { channel: 'ask', vol: 1.1, pan: this.pan(c.pos) });
-		this.talk(c, FINALE_LINES[i].text, 2.6, 'boss');
+	private enterBoss(p: Person, at: SpotId, slot: number) {
+		const c = this.enter(p, 'boss', at, slot, true);
+		c.hp = FINALE_HP;
+		c.speed = 1.05;
+		this.bosses.push(c);
+		this.bossLines.set(c, this.bosses.length - 1);
+		setTimeout(() => this.bosses.includes(c) && c.alive && this.finaleLine(c, 0), 1300);
+	}
+	private bossLines = new WeakMap<Colleague, number>();
+
+	/** `i` counts 0, 1, 2 for each boss. */
+	private finaleLine(c: Colleague, i: number) {
+		const n = Math.min(2, i) * 2 + (this.bossLines.get(c) ?? 0);
+		this.audio.say(`b${bossVoice(c.look.voice)}.finale.${n}`, { channel: `ask${c.slot}`, vol: 1.1, pan: this.pan(c.pos) });
+		this.talk(c, BOSS_LINES.finale[n].text, 2.6, 'boss');
 	}
 
 	/* --------------------------------------------------------------- email */
@@ -258,7 +292,7 @@ export class Game {
 	private deliver() {
 		const follow = this.followUps.length && Math.random() < 0.6 ? this.followUps.shift() : undefined;
 		if (!this.mailPool.length) this.mailPool = shuffle([...EMAILS]);
-		const mail = follow ?? this.mailPool.pop()!;
+		const mail = follow ?? address(this.mailPool.pop()!);
 		const answers = shuffle([{ text: mail.good, good: true }, ...mail.bad.map(text => ({ text, good: false }))]);
 		this.inbox.push({ mail, answers, since: this.inbox.length ? -1 : this.time });
 		this.audio.mail();
@@ -284,7 +318,7 @@ export class Game {
 		} else {
 			this.score = Math.max(0, this.score - 50);
 			this.patience -= 5;
-			this.feedback = { text: `${pick(REPLY_BAD)}  -50`, good, left: 1.2 };
+			this.feedback = { text: `${pick(REPLY_BAD).replace('{boss}', pick(BOSSES).name)}  -50`, good, left: 1.2 };
 			this.audio.bad();
 			this.hud.react(1, 0.7);
 		}
@@ -325,7 +359,7 @@ export class Game {
 			const body = this.rayPoint(c) < 0.27 + slack * 0.6 || this.rayPoint(low) < 0.24 + slack * 0.5;
 			if (!head && !body) continue;
 			// Live ones first, then nearest.
-			const score = dist + (who.alive ? 0 : 50) + (who.person.friendly && !who.finale ? 0.4 : 0) + (head ? 0 : 0.5);
+			const score = dist + (who.alive ? 0 : 50) + (who.friendly ? 0.4 : 0) + (head ? 0 : 0.5);
 			if (!best || score < best.score) best = { who, head, score };
 		}
 		return best;
@@ -344,7 +378,7 @@ export class Game {
 				who.dodge();
 				this.audio.dodge(pan);
 				this.stats.swings--;
-				this.hammer.swing(cam.worldToLocal(aim), () => { this.audio.thunk(pan); this.hud.pop('DODGED!', 'Hit him again', who.body.headTop(), cam, 'meh'); });
+				this.hammer.swing(cam.worldToLocal(aim), () => { this.audio.thunk(pan); this.hud.pop('DODGED!', 'Hit them again', who.body.headTop(), cam, 'meh'); });
 				return;
 			}
 			this.hammer.swing(cam.worldToLocal(aim), () => this.land(who, head));
@@ -388,7 +422,7 @@ export class Game {
 	}
 
 	private land(c: Colleague, head: boolean) {
-		const cam = this.view.camera, p = c.person, top = c.body.headTop(), pan = this.pan(c.pos), dist = top.distanceTo(cam.position);
+		const cam = this.view.camera, p = ACTS[c.act], top = c.body.headTop(), pan = this.pan(c.pos), dist = top.distanceTo(cam.position);
 		if (c.state === 'gone' || c.state === 'launch') return;
 
 		if (!c.alive) {
@@ -396,19 +430,19 @@ export class Game {
 			this.audio.bonk(this.hammer.kind.sound, pan, 0, dist);
 			c.body.bonk(0.5);
 			this.hud.pop('ALREADY DRÄMMAD', 'Let them suffer in peace', top, cam, 'meh');
-			this.audio.say(`${p.id}.pain.0`, { pan, bend: yelp(), channel: 'pain' });
+			this.audio.say(pains(!!c.person.boss, c.look.voice)[0].id, { pan, bend: yelp(), channel: 'pain' });
 			return;
 		}
 
-		if (p.look.hardhat && c.hp > 1) {
+		if (c.act === 'box' && c.hp > 1) {
 			c.clank();
 			this.hud.unbubble(c);
-			this.audio.clang(pan);
+			this.audio.thunk(pan);
 			this.kick(0.4);
 			if (c.body.hat) { this.throwBit(c.body.hat, V(rand(-1.4, 1.4), 3.4, -0.6)); c.body.hat = undefined; }
 			this.score += 50;
 			this.bumpCombo();
-			this.hud.pop('KLONK!', 'Helmet gone. Again!', top, cam, 'meh');
+			this.hud.pop('DUNK!', 'Box gone. Again!', top, cam, 'meh');
 			return;
 		}
 
@@ -420,27 +454,28 @@ export class Game {
 
 		if (c.finale) return this.landFinale(c, pan);
 
-		const seenBy = this.watched && p.id !== 'goran';
+		const seenBy = c.act !== 'boss' ? this.watcher : undefined;
 		c.knock(1);
 		this.dropAll(c);
 		this.hud.unbubble(c);
 		this.audio.hush(`ask${c.slot}`);
-		const pi = Math.floor(Math.random() * p.pain.length);
-		this.audio.say(`${p.id}.pain.${pi}`, { pan, bend: yelp(), vol: 1.15 * far, channel: `pain${c.slot}` });
+		this.audio.say(pick(pains(!!c.person.boss, c.look.voice)).id, { pan, bend: yelp(), rate: c.voiceRate, vol: 1.15 * far, channel: `pain${c.slot}` });
 		if (c.body.glasses && Math.random() < 0.75) { this.throwBit(c.body.glasses, V(rand(-1.2, 1.2), rand(2, 3), rand(0.2, 1))); c.body.glasses = undefined; }
-		const follow = FOLLOW_UPS.filter(f => f.who === p.id && !this.followUps.includes(f));
-		if (follow.length && c.face === 0 && Math.random() < 0.45) this.followUps.push(pick(follow));
+		if (this.followUps.length < 3 && Math.random() < 0.4) {
+			const own = FOLLOW_UPS.filter(f => f.act === c.act), mail = pick(own.length && Math.random() < 0.7 ? own : FOLLOW_UPS.filter(f => !f.act));
+			if (!this.followUps.some(f => f.subj === mail.subj)) this.followUps.push(address(mail, c.person.name));
+		}
 
 		if (p.friendly) {
 			this.stats.complaints++;
 			this.combo = 0;
-			const boss = p.id === 'goran';
+			const boss = c.act === 'boss';
 			this.score = Math.max(0, this.score - (boss ? 400 : 250));
 			this.patience -= boss ? 16 : 12;
-			this.watched = false;
+			this.watcher = undefined;
 			this.audio.seen();
 			this.hud.react(1, 1.2);
-			this.hud.pop(boss ? 'NOT THE BOSS!' : 'NOT BIRGITTA!', boss ? '-400' : '-250', top, cam, 'bad');
+			this.hud.pop(boss ? 'NOT THE BOSS!' : 'NOT THE BUNS!', boss ? '-400' : '-250', top, cam, 'bad');
 			if (c.body.tray) {
 				for (const b of [...c.body.tray.children]) this.throwBit(b, V(rand(-2, 2), rand(1.5, 3.4), rand(-0.6, 1.6)));
 				c.body.tray.removeFromParent();
@@ -464,7 +499,7 @@ export class Game {
 		this.hud.react(2, 0.45);
 		const word = !head ? 'SLARVIGT' : c.seen < 1.1 ? 'BLIXTSNABBT!' : c.seen < 1.9 ? 'SNABBT!' : c.seen < 3.4 ? 'DRÄMM!' : pick(['DUNS!', 'BONK!']);
 		const note = !head ? 'Aim for the head' : `${c.seen.toFixed(1)} s`;
-		this.hud.pop(word, `+${pts}  ${note}`, top, cam, head ? '' : 'meh');
+		this.hud.pop(word, `${c.person.name}  +${pts}  ${note}`, top, cam, head ? '' : 'meh');
 
 		if (seenBy) {
 			this.stats.complaints++;
@@ -473,7 +508,7 @@ export class Game {
 			this.combo = 0;
 			this.audio.seen();
 			this.hud.react(1, 1);
-			this.hud.banner('Göran SAW that! -150', 1.8, 'boss');
+			this.hud.banner(`${seenBy.person.name} SAW that! -150`, 1.8, 'boss');
 		}
 	}
 
@@ -485,28 +520,28 @@ export class Game {
 		this.bumpCombo();
 		const pts = Math.round(150 * this.mult);
 		this.score += pts;
-		this.audio.say(`goran.pain.${c.hits % 4}`, { pan, bend: 1.25, vol: 1.2, channel: 'pain' });
+		this.audio.say(pains(true, c.look.voice)[c.hits % 4].id, { pan, bend: 1.25, vol: 1.2, channel: 'pain' });
 		if (c.hp <= 0) {
-			this.slowmo = 1.1;
+			const last = !this.second && this.bosses.every(b => b === c || !b.alive && b.state !== 'stun');
 			this.kick(1.4);
-			this.score += 2500;
-			this.hud.pop('DRÄMM!!!', '+2500  WEEKEND SAVED', aside, cam);
+			this.score += 1250;
+			this.hud.pop(last ? 'DRÄMM!!!' : 'ONE DOWN!', last ? '+1250  WEEKEND SAVED' : `+1250  ${c.person.name} gives up`, aside, cam);
 			for (let i = 0; i < 3; i++) this.puff(top.clone().add(V(rand(-0.3, 0.3), rand(-0.2, 0.3), 0)), 9, this.starMat, 0.07);
-			this.audio.hush('ask');
-			this.finaleLine(4);
-			c.launch(V(this.office.spots.lift.path[0].x, 0, this.office.spots.lift.path[0].z));
-			this.audio.fanfare();
+			this.audio.hush(`ask${c.slot}`);
+			this.finaleLine(c, 2);
+			c.launch(c.spot.path[0].clone().setY(0));
+			if (last) { this.slowmo = 1.1; this.audio.fanfare(); }
 			return;
 		}
-		this.hud.pop(pick(['DRÄMM!', 'BONK!', 'PANG!', 'DUNS!']), `${c.hp} to go`, aside, cam);
-		if (c.hits % 4 === 0) this.finaleLine(Math.min(3, c.hits / 4));
-		// He learns: faster every time, and he ducks now and then.
-		c.speedUp = 1.7 + c.hits * 0.2;
+		this.hud.pop(pick(['DRÄMM!', 'BONK!', 'PANG!', 'DUNS!']), `${c.person.name}: ${c.hp} to go`, aside, cam);
+		if (c.hits === 3) this.finaleLine(c, 1);
+		// They learn: faster every time, and they duck now and then.
+		c.speedUp = 1.6 + c.hits * 0.25;
 		if (c.hits % 3 === 0) c.dodges = 1;
 	}
 
 	private talk(c: Colleague, text: string, secs: number, kind = '') {
-		this.hud.bubble(c, text, () => c.body.headTop(), secs, c.upsideDown ? `${kind} below` : kind);
+		this.hud.bubble(c, c.person.name, text, () => c.body.headTop(), secs, c.upsideDown ? `${kind} below` : kind);
 	}
 
 	/* -------------------------------------------------------------- effects */
@@ -578,7 +613,7 @@ export class Game {
 		for (const c of this.people) {
 			const was = c.state, saw = c.visible;
 			c.update(c.alive ? them : dt, cam, this.office, this.watched);
-			if (!saw && c.visible && c.person.id === 'jessica') { this.audio.say(c.lineId, { pan: this.pan(c.pos), vol: 0.55, channel: 'far' }); this.talk(c, c.line.text, 1.4); }
+			if (!saw && c.visible && c.act === 'run') { this.audio.say(c.line.id, { pan: this.pan(c.pos), rate: c.voiceRate, vol: 0.55, channel: 'far' }); this.talk(c, c.line.line.text, 1.4); }
 			if (was !== 'desk' && c.state === 'desk') this.arrive(c);
 			if (this.running || this.endT > 0) this.live(c, them);
 			if (c.state === 'gone') {
@@ -594,15 +629,16 @@ export class Game {
 		if (!this.running || this.endT > 0) return;
 
 		this.time += dt;
-		this.watched = this.people.some(p => p.person.id === 'goran' && !p.finale && p.state === 'desk');
+		this.watcher = this.people.find(p => p.watching);
+		if (this.second && (this.second.left -= dt) <= 0) { const p = this.second.person; this.second = undefined; this.enterBoss(p, 'shop', 1); }
 
 		// New arrivals.
 		this.nextSpawn -= them;
 		if (this.nextSpawn <= 0) {
 			const alive = this.people.filter(p => p.alive).length;
-			if (this.finale) {
-				if (alive < 3 && this.finale.alive) this.spawnHelper();
-				this.nextSpawn = rand(2.6, 4.2);
+			if (this.inFinale) {
+				if (alive < 4 && this.bosses.some(b => b.alive)) this.spawnHelper();
+				this.nextSpawn = rand(3.4, 5.2);
 			} else {
 				const every = lerp(this.day.every[0], this.day.every[1], this.progress);
 				const max = this.overtime ? Math.min(this.day.max, 3 + Math.floor(this.time / 28)) : this.day.max;
@@ -613,7 +649,7 @@ export class Game {
 
 		// Post.
 		this.nextMail -= dt;
-		if (this.nextMail <= 0 && !this.finale) { this.deliver(); this.nextMail = this.day.mailEvery * rand(0.7, 1.25) * (this.overtime ? lerp(1.1, 0.7, this.progress) : 1); }
+		if (this.nextMail <= 0 && !this.inFinale) { this.deliver(); this.nextMail = this.day.mailEvery * rand(0.7, 1.25) * (this.overtime ? lerp(1.1, 0.7, this.progress) : 1); }
 		if (this.inbox.length > 5) {
 			this.patience -= 2.2 * dt;
 			this.fullWarn -= dt;
@@ -621,7 +657,7 @@ export class Game {
 		}
 
 		// Phone.
-		if (this.day.phone && !this.finale) {
+		if (this.day.phone && !this.inFinale) {
 			if (!this.office.phoneRinging && this.time > this.phoneAt) { this.office.phoneRinging = true; this.phoneLeft = 7.5; this.ringT = 0; this.phoneAt = this.time + rand(26, 42); }
 			if (this.office.phoneRinging) {
 				this.phoneLeft -= dt; this.ringT -= dt;
@@ -643,7 +679,7 @@ export class Game {
 		}
 
 		// The end of the day.
-		if (!this.overtime && !this.finale) {
+		if (!this.overtime && !this.inFinale) {
 			const left = this.day.secs - this.time;
 			if (left < 6 && Math.ceil(left) !== this.lastTick) { this.lastTick = Math.ceil(left); this.audio.clockTick(); }
 			if (left <= 0) {
@@ -654,17 +690,13 @@ export class Game {
 	}
 
 	private spawnHelper() {
-		const spot = this.office.spots[pick(['hall', 'kitchen', 'wc'] as SpotId[])];
-		const taken = new Set(this.people.filter(p => p.alive || p.state === 'stun').map(p => p.slot));
-		const id = pick(['kenneth', 'magnus', 'gunilla']), slot = freeSlot(taken, spot, id === 'magnus'), face = this.freeFace(id);
-		if (slot < 0 || face < 0) return;
-		this.people.push(new Colleague(PEOPLE[id], spot, slot, this.view.scene, face));
-		this.audio.door(this.pan(spot.path[0]), true);
+		const at = pick(DOORS), slot = freeSlot(this.taken(), this.office.spots[at]), person = this.nextPerson();
+		if (slot >= 0 && person) this.enter(person, 'walk', at, slot);
 	}
 
 	private finish(text: string) {
 		this.endT = 2.6;
-		this.watched = false;
+		this.watcher = undefined;
 		this.office.phoneRinging = false;
 		for (const p of this.people) if (p.alive) { p.leave(); this.hud.unbubble(p); }
 		this.hud.banner(text, 2.4, 'good');
@@ -674,39 +706,41 @@ export class Game {
 	private arrive(c: Colleague) {
 		if (!this.running || this.endT > 0) return;
 		const pan = this.pan(c.pos);
-		if (c.finale) { this.finaleLine(Math.min(3, Math.floor(c.hits / 4))); return; }
-		const len = this.audio.say(c.lineId, { pan, channel: `ask${c.slot}` }) || 1.4;
-		this.talk(c, c.line.text, Math.max(2.2, len + 0.8), c.person.id === 'goran' ? 'boss' : c.person.friendly ? 'good' : '');
+		if (c.finale) { this.finaleLine(c, c.hits < 3 ? 0 : 1); return; }
+		const boss = c.act === 'boss', len = this.audio.say(c.line.id, { pan, rate: c.voiceRate, channel: `ask${c.slot}` }) || 1.4;
+		this.talk(c, c.line.line.text, Math.max(2.2, len + 0.8), boss ? 'boss' : c.friendly ? 'good' : '');
 		c.body.talking = true;
-		if (c.person.id === 'goran') { this.hud.banner('The boss is watching. No hammering, answer email!', 3, 'boss'); this.audio.tone(220, 208, 0.4, 0.14, 'triangle'); }
-		else if (!c.person.friendly && !this.watched) { this.patience -= 2.5; this.stats.missed++; }
+		if (boss) { this.hud.banner(`${c.person.name} is watching. No hammering, answer email!`, 3, 'boss'); this.audio.tone(220, 208, 0.4, 0.14, 'triangle'); }
+		else if (!c.friendly && !this.watched) { this.patience -= 2.5; this.stats.missed++; }
 	}
 
 	/** Per-person rules while the day is running. */
 	private live(c: Colleague, them: number) {
 		if (c.finale) {
 			if (c.state === 'stun' && c.t > 0.34) c.resume();
-			if (c.state === 'desk' && this.endT <= 0) this.patience -= 11 * them;
+			if (c.state === 'desk' && this.endT <= 0) this.patience -= 8 * them;
 			c.body.talking = this.finaleTalk(c);
-			if (c.state === 'gone') { this.finale = null; this.finish('GÖRAN HAS LEFT THE BUILDING'); }
+			if (c.state === 'gone') {
+				this.bosses = this.bosses.filter(b => b !== c);
+				if (!this.bosses.length && !this.second) this.finish('THE BOSSES HAVE LEFT THE BUILDING');
+			}
 			return;
 		}
 		if (c.state === 'stun' && c.t > (c.hurt ? 0.75 : 0.4)) {
 			if (c.hurt) {
 				c.leave();
 				if (Math.random() < 0.72) {
-					const i = Math.floor(Math.random() * c.person.moan.length);
-					this.audio.say(`${c.person.id}.moan.${i}`, { pan: this.pan(c.pos), vol: 0.72, rate: 0.95, channel: 'moan', delay: 0.15 });
-					this.talk(c, c.person.moan[i].text, 2.3, 'moan');
+					const m = pick(moans(!!c.person.boss, c.look.voice));
+					this.audio.say(m.id, { pan: this.pan(c.pos), vol: 0.72, rate: 0.95 * c.voiceRate, channel: 'moan', delay: 0.15 });
+					this.talk(c, m.line.text, 2.3, 'moan');
 				}
 			} else c.recover();
 			return;
 		}
 		if (c.state !== 'desk' || this.endT > 0) return;
-		const id = c.person.id;
-		if (id === 'birgitta') {
-			if (c.t > 0.7 && !c.hurt && c.lineId) {
-				c.lineId = '';
+		if (c.act === 'buns') {
+			if (c.t > 0.7 && !c.hurt && !c.served) {
+				c.served = true;
 				this.patience = Math.min(100, this.patience + 26);
 				this.addCoffee(0.35);
 				this.score += 100;
@@ -715,17 +749,17 @@ export class Game {
 				this.hud.pop('FIKA!', 'Patience +26', c.body.headTop(), this.view.camera, 'good');
 			}
 			if (c.t > 1.9) { c.body.talking = false; c.leave(); }
-		} else if (id === 'goran') {
+		} else if (c.act === 'boss') {
 			if (c.t > 1.9) c.body.talking = false;
-			if (c.t > 5.2) { c.leave(); this.hud.banner('Göran is leaving. Carry on.', 1.4, 'good'); }
+			if (c.t > 5.2) { c.leave(); this.hud.banner(`${c.person.name} is leaving. Carry on.`, 1.4, 'good'); }
 		} else {
 			if (!this.watched) this.patience -= this.day.drain * them * (this.overtime ? lerp(0.85, 1.25, this.progress) : 1);
 			// Nag again if ignored.
 			c.body.talking = (c.t % 4.2) < 2.1;
 			if (c.t > 4.2 && Math.floor(c.t / 4.2) !== Math.floor((c.t - them) / 4.2)) {
-				const i = Math.floor(Math.random() * c.person.ask.length);
-				this.audio.say(`${id}.ask.${i}`, { pan: this.pan(c.pos), channel: `ask${c.slot}` });
-				this.talk(c, c.person.ask[i].text, 2.4);
+				const n = c.nag();
+				this.audio.say(n.id, { pan: this.pan(c.pos), rate: c.voiceRate, channel: `ask${c.slot}` });
+				this.talk(c, n.line.text, 2.4);
 			}
 		}
 	}

@@ -1,10 +1,10 @@
 # Drämmy the Emmy
 
-You are a specialist. You answer email. Colleagues keep coming with questions. You have a hammer.
+You are a specialist in the back office of a store. You answer email. Colleagues keep coming with questions. You have a hammer.
 
 **[Play it in your browser](https://coldensjo.github.io/drammy-the-emmy/)**
 
-![Hitting Gunilla from the office on the head](screenshots/gunilla.png)
+![A colleague in a blue piké gets the hammer in the back office](screenshots/hit.png)
 
 ## Play on Linux
 
@@ -26,11 +26,19 @@ The whole game is one file, `dist/drammy.html`. It needs no server and no intern
 
 - Faster hits give more points. Hits without a miss build a combo, up to four times the points.
 - Colleagues who reach your desk eat your patience. At zero you burn out.
-- Do not hit Birgitta (she has buns) or Göran (he is the boss).
+- Do not hit anyone carrying buns. Do not hit the bosses, Nerko and Tuka, and do not hit anyone while they are looking. Friday at 16:45 is different.
 - The work week runs Monday to Friday, with a grade per day. Overtime is endless and keeps high scores.
 - New hammers unlock as you finish days.
 
-Progress and high scores are saved in the browser you play in.
+## Staff photos
+
+![The face editor](screenshots/staff-photos.png)
+
+Click *My photo* or *Staff photos* in the menu to change how you and all sixteen colleagues look: hair, colour, skin, eyes, glasses, beard, make-up, face, nose, age, build, height and voice. The looks they start with are placeholders to tell them apart, not portraits.
+
+*Copy share link* puts your photos in a link to the website. Whoever opens it plays with them, and can choose to keep them.
+
+Photos, progress and high scores are saved in the browser you play in.
 
 ## Change it
 
@@ -44,11 +52,13 @@ bun tools/make-voices.ts  # only after changing spoken lines; needs espeak-ng an
 
 | To change | Edit |
 | --- | --- |
-| Colleagues: looks, voices, lines | `src/people.ts` |
+| Colleagues: names, starting looks, voices, lines, tricks | `src/people.ts` |
+| Choices in the face editor (add at the end, links depend on the order) | `src/looks.ts` |
+| Bodies, hair and clothes | `src/body.ts`, `src/textures.ts` |
 | Emails and answers | `src/emails.ts` |
 | Days, difficulty, scoring | `src/game.ts` (`DAYS`, `OVERTIME`) |
 | Hammers | `src/hammer.ts` |
-| Office and doors | `src/office.ts` |
+| Back office, desk and doors | `src/office.ts` |
 | Menus on the monitor | `src/screens.ts` |
 
 The website is `docs/index.html` on the `main` branch, served by GitHub Pages. To update it: build, commit and push.

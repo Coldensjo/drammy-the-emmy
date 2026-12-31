@@ -44,7 +44,7 @@ for (const c of chunks) { all.set(c, at); at += c.length; }
 const raw = join(tmp, 'all.f32');
 writeFileSync(raw, new Uint8Array(all.buffer));
 const mp3 = join(root, 'assets/voices/voices.mp3');
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', raw, '-c:a', 'libmp3lame', '-b:a', '40k', mp3]);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', raw, '-c:a', 'libmp3lame', '-b:a', '32k', mp3]);
 writeFileSync(join(root, 'assets/voices/voices.json'), JSON.stringify(index, null, '\t') + '\n');
 rmSync(tmp, { recursive: true, force: true });
 console.log(`${Object.keys(index).length} clips, ${(cursor / RATE).toFixed(1)} s, ${(readFileSync(mp3).length / 1024).toFixed(0)} KB`);

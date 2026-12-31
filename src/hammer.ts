@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { loft } from './geo.ts';
 import type { HammerSound } from './audio.ts';
 import { retro } from './render.ts';
-import { T, clothTexture, skinTexture } from './textures.ts';
+import { T, skinTexture } from './textures.ts';
 import { clamp, damp, lerp, smooth } from './util.ts';
 
 export interface HammerKind { id: string; name: string; blurb: string; sound: HammerSound; /** Days that must be finished first. */ unlock: number }
@@ -11,7 +11,7 @@ export interface HammerKind { id: string; name: string; blurb: string; sound: Ha
 export const HAMMERS: HammerKind[] = [
 	{ id: 'mallet', name: 'Träklubba', blurb: 'Honest birch. Company standard.', sound: 'wood', unlock: 0 },
 	{ id: 'squeaky', name: 'Pip-hammare', blurb: 'From the HR conflict workshop.', sound: 'squeak', unlock: 1 },
-	{ id: 'sledge', name: 'Slägga', blurb: 'Borrowed from Sven-Åke. Forever.', sound: 'steel', unlock: 3 },
+	{ id: 'sledge', name: 'Slägga', blurb: 'Borrowed from the warehouse. Forever.', sound: 'steel', unlock: 3 },
 	{ id: 'gold', name: 'Guldklubban', blurb: '25 years of loyal service.', sound: 'gold', unlock: 5 },
 ];
 
@@ -34,15 +34,16 @@ export class Hammer {
 	private from = V();
 	private handPos = V(0.36, -0.3, -0.62);
 	private lower = 0;
+	private skin = retro({ map: skinTexture('#f0cbb0', 5) });
 	hidden = false;
 	kind = HAMMERS[0];
 
 	constructor() {
-		const skin = retro({ map: skinTexture('#dba585', 5) }), sleeve = retro({ map: clothTexture('#dfe4ea', 7, '#c3cedd') });
+		const skin = this.skin;
 		this.handle = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 1, 7).translate(0, 0.5, 0), retro({ map: T.wood('#b8864e', 31) }));
 		this.group.add(this.hand, this.handle, this.head);
 		for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.022, 7), retro({ map: T.metal('#b9bec2') })); this.bands.push(b); this.group.add(b); }
-		// Fist around the handle, then cuff and forearm heading off screen.
+		// Fist around the handle, then a bare forearm heading off screen. Short sleeves are company policy.
 		this.hand.add(new THREE.Mesh(loft([{ y: -0.05, rx: 0.026, rz: 0.03 }, { y: -0.03, rx: 0.037, rz: 0.041 }, { y: 0.03, rx: 0.038, rz: 0.042 }, { y: 0.05, rx: 0.027, rz: 0.031 }], 9), skin));
 		for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.036, 2, 6), skin); f.rotation.z = Math.PI / 2; f.position.set(-0.012, 0.036 - i * 0.024, 0.036); this.hand.add(f); }
 		const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.04, 2, 6), skin);
@@ -50,8 +51,7 @@ export class Hammer {
 		this.hand.add(thumb);
 		const arm = new THREE.Group();
 		arm.rotation.set(-2.15, 0, 0.38);
-		arm.add(new THREE.Mesh(loft([{ y: 0.02, rx: 0.028, rz: 0.03 }, { y: 0.09, rx: 0.03, rz: 0.034 }], 8, 'none'), skin));
-		arm.add(new THREE.Mesh(loft([{ y: 0.07, rx: 0.043, rz: 0.047 }, { y: 0.12, rx: 0.044, rz: 0.048 }, { y: 0.125, rx: 0.04, rz: 0.044 }, { y: 0.5, rx: 0.062, rz: 0.066 }], 9, 'both'), sleeve));
+		arm.add(new THREE.Mesh(loft([{ y: 0.02, rx: 0.027, rz: 0.03 }, { y: 0.09, rx: 0.028, rz: 0.032 }, { y: 0.26, rx: 0.041, rz: 0.044 }, { y: 0.5, rx: 0.046, rz: 0.05 }], 10, 'none'), skin));
 		this.hand.add(arm);
 		this.set(this.kind);
 	}
@@ -75,6 +75,13 @@ export class Hammer {
 			add(loft([{ y: -0.095, rx: 0.045, rz: 0.045 }, { y: -0.08, rx: 0.06, rz: 0.06 }, { y: -0.045, rx: 0.052, rz: 0.052 }, { y: 0.045, rx: 0.052, rz: 0.052 }, { y: 0.08, rx: 0.06, rz: 0.06 }, { y: 0.095, rx: 0.045, rz: 0.045 }], 12), retro({ map: T.metal('#ffcf3a'), emissive: 0.25 }));
 			add(new THREE.CylinderGeometry(0.056, 0.056, 0.02, 12), retro({ map: T.metal('#b3202c') }));
 		}
+	}
+
+	/** Your arm follows your photo. */
+	setSkin(color: string) {
+		const u = this.skin.uniforms.uMap;
+		(u.value as THREE.Texture).dispose();
+		u.value = skinTexture(color, 5);
 	}
 
 	get ready() { return this.t < 0 || this.t > HIT_AT + HOLD + 0.06; }

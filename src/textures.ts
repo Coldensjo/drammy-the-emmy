@@ -1,7 +1,7 @@
 // Everything on screen is painted at start-up. No image files.
 import * as THREE from 'three';
 import { clamp, hex, mix, rng, shade } from './util.ts';
-import type { Look } from './people.ts';
+import type { Look } from './looks.ts';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -55,8 +55,8 @@ export function painted(w: number, h: number, draw: (x: Ctx, w: number, h: numbe
 
 export const T = {
 	carpet: () => painted(128, 128, (x, w, h) => {
-		x.fillStyle = '#5d6b7d'; x.fillRect(0, 0, w, h);
-		x.fillStyle = 'rgba(80,92,110,.55)'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
+		x.fillStyle = '#5f6268'; x.fillRect(0, 0, w, h);
+		x.fillStyle = 'rgba(72,76,84,.6)'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
 		grain(x, w, h, 46, 3);
 		grain(x, w, h, 22, 4, 2);
 		x.strokeStyle = 'rgba(20,26,36,.28)'; x.strokeRect(0.5, 0.5, 64, 64); x.strokeRect(64.5, 64.5, 64, 64);
@@ -64,18 +64,18 @@ export const T = {
 		for (let i = 0; i < 5; i++) blob(x, r() * w, r() * h, 6 + r() * 12, 5 + r() * 9, 'rgba(60,48,34,.16)');
 	}, true),
 	wall: () => painted(128, 256, (x, w, h) => {
-		x.fillStyle = '#d8d0b8'; x.fillRect(0, 0, w, h);
-		for (let i = 0; i < w; i += 8) { x.fillStyle = 'rgba(190,180,150,.25)'; x.fillRect(i, 0, 3, h); }
-		x.fillStyle = '#7d9a94'; x.fillRect(0, 166, w, 90);
-		x.fillStyle = '#6a857f'; x.fillRect(0, 166, w, 2);
-		x.fillStyle = '#b89a6c'; x.fillRect(0, 158, w, 9);
-		x.fillStyle = 'rgba(255,240,200,.5)'; x.fillRect(0, 158, w, 1);
-		x.fillStyle = 'rgba(40,25,10,.4)'; x.fillRect(0, 166, w, 2);
-		x.fillStyle = '#4c4a48'; x.fillRect(0, 245, w, 11);
-		grain(x, w, h, 14, 5);
+		// White above, grey-green screens below an aluminium rail.
+		x.fillStyle = '#e4e4df'; x.fillRect(0, 0, w, h);
+		for (let i = 0; i < 128; i += 64) { x.fillStyle = 'rgba(120,124,124,.22)'; x.fillRect(i, 0, 1, 160); }
+		x.fillStyle = '#7f988c'; x.fillRect(0, 166, w, 90);
+		for (let i = 0; i < 128; i += 64) { x.fillStyle = 'rgba(30,50,44,.3)'; x.fillRect(i, 166, 1, 90); }
+		x.fillStyle = '#c3c7c9'; x.fillRect(0, 156, w, 11);
+		x.fillStyle = '#f2f4f4'; x.fillRect(0, 157, w, 2); x.fillStyle = '#8d9396'; x.fillRect(0, 161, w, 1); x.fillRect(0, 166, w, 2);
+		x.fillStyle = '#4c4e50'; x.fillRect(0, 245, w, 11);
+		grain(x, w, h, 11, 5);
 	}, true),
 	ceiling: () => painted(128, 128, (x, w, h) => {
-		x.fillStyle = '#d2d0c6'; x.fillRect(0, 0, w, h);
+		x.fillStyle = '#dcdcd6'; x.fillRect(0, 0, w, h);
 		const r = rng(12);
 		for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(90,86,74,${0.15 + r() * 0.35})`; x.fillRect(r() * w | 0, r() * h | 0, 1, 1); }
 		x.strokeStyle = '#a3a197'; x.lineWidth = 3; x.strokeRect(0, 0, 64, 64); x.strokeRect(64, 0, 64, 64); x.strokeRect(0, 64, 64, 64); x.strokeRect(64, 64, 64, 64);
@@ -138,6 +138,24 @@ export const T = {
 		x.fillStyle = '#8d9296'; x.fillRect(12, 232, 104, 18);
 		grain(x, w, h, 12, 6);
 	}),
+	/** A cardboard box, with tape and whatever the warehouse printed on it. */
+	carton: (label: string, seed = 1, base = '#b98d5c') => painted(128, 128, (x, w, h) => {
+		const r = rng(seed * 13 + 5);
+		x.fillStyle = base; x.fillRect(0, 0, w, h);
+		for (let i = 0; i < 40; i++) { x.fillStyle = r() > 0.5 ? 'rgba(80,50,20,.05)' : 'rgba(255,235,200,.05)'; x.fillRect(0, r() * h, w, 1 + r() * 2); }
+		x.fillStyle = 'rgba(232,214,178,.6)'; x.fillRect(w / 2 - 9, 0, 18, h * 0.3);
+		x.strokeStyle = 'rgba(60,36,12,.45)'; x.lineWidth = 3; x.strokeRect(1, 1, w - 2, h - 2);
+		x.fillStyle = 'rgba(40,24,10,.85)'; x.textAlign = 'center';
+		const rows = label.split('\n');
+		let size = 30;
+		x.font = `${size}px Jersey`;
+		while (size > 12 && rows.some(t => x.measureText(t).width > w - 16)) x.font = `${--size}px Jersey`;
+		rows.forEach((t, i) => x.fillText(t, w / 2, h * 0.62 + (i - (rows.length - 1) / 2) * size * 0.95));
+		// This side up. Usually ignored.
+		for (const px of [w - 30, w - 16]) { x.beginPath(); x.moveTo(px, h - 24); x.lineTo(px + 6, h - 15); x.lineTo(px + 2, h - 15); x.lineTo(px + 2, h - 6); x.lineTo(px - 2, h - 6); x.lineTo(px - 2, h - 15); x.lineTo(px - 6, h - 15); x.fill(); }
+		if (r() > 0.35) { x.fillStyle = '#f2f1ea'; x.fillRect(8, h - 27, 34, 20); x.fillStyle = '#222'; for (let i = 0; i < 12; i++) x.fillRect(11 + i * 2.4, h - 24, r() > 0.5 ? 1.6 : 0.8, 9); x.fillRect(11, h - 12, 22, 1.5); }
+		grain(x, w, h, 13, seed);
+	}),
 	bun: () => painted(32, 32, (x, w, h) => {
 		x.fillStyle = '#b87333'; x.fillRect(0, 0, w, h);
 		x.strokeStyle = '#6e3c14'; x.lineWidth = 3; x.beginPath();
@@ -166,7 +184,9 @@ export function faceTexture(l: Look, mood: Mood, seed: number): THREE.CanvasText
 	const r = rng(seed);
 	const Y = (v: number) => (1 - v) * H;
 	const deg = W / 360;
-	const dark = mix(l.skin, '#5a2a1c', 0.45), red = mix(l.skin, '#c03a2c', 0.45), light = mix(l.skin, '#fff2dc', 0.45);
+	// Deep skin needs deeper shadows, or the features melt away.
+	const [sr, sg, sb] = hex(l.skin), tone = (sr * 0.3 + sg * 0.59 + sb * 0.11) / 255;
+	const dark = mix(l.skin, mix('#160805', '#5a2a1c', clamp((tone - 0.2) / 0.4)), 0.5), red = mix(l.skin, '#c03a2c', 0.45), light = mix(l.skin, '#fff2dc', 0.45);
 	const col = (h: string, a: number) => { const [p, q, s] = hex(h); return `rgba(${p},${q},${s},${a})`; };
 
 	const g = x.createLinearGradient(0, 0, 0, H);
@@ -209,7 +229,7 @@ export function faceTexture(l: Look, mood: Mood, seed: number): THREE.CanvasText
 
 	// Stubble and beard.
 	if (l.stubble > 0) {
-		const b = mix(l.skin, mix(l.hairColor, '#27303a', 0.6), 0.55);
+		const b = mix(l.skin, mix(l.browColor, '#1c2026', 0.6), 0.55);
 		for (const s of [-1, 1]) { blob(x, cx + s * 32 * deg, Y(0.12), 48, 38, col(b, l.stubble * 0.55)); blob(x, cx + s * 60 * deg, Y(0.24), 26, 36, col(b, l.stubble * 0.5)); }
 		blob(x, cx, Y(0.1), 40, 28, col(b, l.stubble * 0.6)); blob(x, cx, Y(0.3), 32, 9, col(b, l.stubble * 0.6));
 	}
@@ -219,12 +239,11 @@ export function faceTexture(l: Look, mood: Mood, seed: number): THREE.CanvasText
 			const top = 0.2 + k * k * 0.32 + (Math.abs(a) < 20 ? -0.03 : 0.04);
 			const v = r() * top;
 			if (Math.abs(a) < 15 && v > 0.165 && v < 0.29) continue;
-			x.strokeStyle = shade(l.hairColor, 0.65 + r() * 0.75, 0.75);
+			x.strokeStyle = shade(l.browColor, 0.65 + r() * 0.75, 0.75);
 			x.lineWidth = 1.6;
 			x.beginPath(); x.moveTo(cx + a * deg, Y(v)); x.lineTo(cx + a * deg + (r() - 0.5) * 6, Y(v) + 7 + r() * 6); x.stroke();
 		}
 	}
-	if (l.freckles) for (let i = 0; i < 70; i++) { const a = (r() * 2 - 1) * 46; x.fillStyle = 'rgba(165,88,46,.5)'; x.fillRect(cx + a * deg, Y(0.34 + r() * 0.15), 2.4, 2.2); }
 
 	// Eyes.
 	for (const s of [-1, 1]) {
@@ -262,7 +281,7 @@ export function faceTexture(l: Look, mood: Mood, seed: number): THREE.CanvasText
 	for (const s of [-1, 1]) for (let i = 0; i < 42 * l.brow; i++) {
 		const k = r(), bx = cx + s * (9 + k * 30) * deg, tilt = mood === 'hurt' ? -11 : 6;
 		const by = Y(FACE.brow) - lift - Math.sin(k * 2.4) * tilt + (r() - 0.5) * 7 * l.brow;
-		x.strokeStyle = shade(l.hairColor, 0.55 + r() * 0.4, 0.9); x.lineWidth = 1.9;
+		x.strokeStyle = shade(l.browColor, 0.55 + r() * 0.4, 0.9); x.lineWidth = 1.9;
 		x.beginPath(); x.moveTo(bx, by); x.lineTo(bx + s * 7, by - 2 + k * 5); x.stroke();
 	}
 
@@ -295,92 +314,55 @@ export function faceTexture(l: Look, mood: Mood, seed: number): THREE.CanvasText
 
 /* ------------------------------------------------------------------- clothes */
 
-export function torsoTexture(l: Look, seed: number): THREE.CanvasTexture {
+/** The uniform. Dark blue, like the shop says. */
+export const PIKE = '#1f2f63', PANTS = '#1d1e22', JACKET = '#3b3d44';
+
+/** Front and back of the shirt, with collar, buttons, logo and name badge. Bosses wear a jacket over it. */
+export function torsoTexture(l: Look, name: string, seed: number): THREE.CanvasTexture {
 	const W = 256, H = 128, cx = W / 2;
-	return painted(W, H, (x) => {
+	return painted(W * 2, H * 2, (x) => {
 		const r = rng(seed);
-		x.fillStyle = l.top; x.fillRect(0, 0, W, H);
-		const collar = (color: string) => {
-			x.fillStyle = color; x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 1;
-			for (const s of [-1, 1]) { x.beginPath(); x.moveTo(cx, 16); x.lineTo(cx + s * 17, 2); x.lineTo(cx + s * 21, 14); x.lineTo(cx + s * 8, 25); x.closePath(); x.fill(); x.stroke(); }
-		};
-		const tie = () => {
-			if (!l.tie) return;
-			x.fillStyle = l.tie; x.beginPath(); x.moveTo(cx - 5, 13); x.lineTo(cx + 5, 13); x.lineTo(cx + 3, 21); x.lineTo(cx + 9, 92); x.lineTo(cx, 103); x.lineTo(cx - 9, 92); x.lineTo(cx - 3, 21); x.closePath(); x.fill();
-			x.save(); x.clip(); x.strokeStyle = shade(l.tie, 1.45, 0.8); x.lineWidth = 3; for (let i = 0; i < 130; i += 13) { x.beginPath(); x.moveTo(cx - 14, i); x.lineTo(cx + 14, i + 13); x.stroke(); } x.restore();
-			x.strokeStyle = 'rgba(0,0,0,.3)'; x.lineWidth = 1; x.stroke();
-		};
-		const buttons = (n: number, y0: number, dy: number, c = '#f5f1e6') => { for (let i = 0; i < n; i++) { x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(cx - 1, y0 + i * dy + 1, 4, 4); x.fillStyle = c; x.fillRect(cx - 2, y0 + i * dy, 4, 4); } };
-		const lapels = (inner: string, depth: number) => {
-			x.fillStyle = inner; x.beginPath(); x.moveTo(cx - 20, 0); x.lineTo(cx + 20, 0); x.lineTo(cx, depth); x.closePath(); x.fill();
-			tie();
+		x.scale(2, 2);
+		x.fillStyle = PIKE; x.fillRect(0, 0, W, H);
+		// The waffle weave.
+		for (let j = 0; j < H; j += 2) for (let i = (j / 2) % 2; i < W; i += 2) { x.fillStyle = 'rgba(255,255,255,.045)'; x.fillRect(i, j, 1, 1); }
+		x.fillStyle = shade(PIKE, 0.72); x.fillRect(cx - 5, 12, 10, 36);
+		x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(cx - 5, 12, 1, 36);
+		for (let i = 0; i < 3; i++) { x.fillStyle = '#c9cfdd'; x.fillRect(cx - 1.5, 20 + i * 11, 3, 3); }
+		x.fillStyle = l.skin; x.beginPath(); x.moveTo(cx - 9, 0); x.lineTo(cx + 9, 0); x.lineTo(cx, 17); x.fill();
+		for (const s of [-1, 1]) {
+			x.fillStyle = shade(PIKE, 1.12); x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 1;
+			x.beginPath(); x.moveTo(cx + s * 1, 17); x.lineTo(cx + s * 11, 0); x.lineTo(cx + s * 25, 2); x.lineTo(cx + s * 19, 18); x.lineTo(cx + s * 9, 24); x.closePath(); x.fill(); x.stroke();
+		}
+		// A lightning bolt of our own on the back and the chest.
+		const bolt = (px: number, py: number, k: number) => { x.fillStyle = '#ffd23a'; x.beginPath(); ([[2, 0], [-5, 9], [0, 9], [-3, 18], [6, 7], [1, 7], [5, 0]] as const).forEach(([a, b], i) => i ? x.lineTo(px + a * k, py + b * k) : x.moveTo(px + a * k, py + b * k)); x.closePath(); x.fill(); };
+		bolt(cx - 27, 34, 0.7);
+		bolt(6, 34, 2); bolt(W + 6, 34, 2);
+		if (l.boss) {
 			for (const s of [-1, 1]) {
-				x.fillStyle = shade(l.top, 1.12); x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 1.2;
-				x.beginPath(); x.moveTo(cx + s * 17, 0); x.lineTo(cx + s * 34, 6); x.lineTo(cx + s * 31, 32); x.lineTo(cx + s * 24, 30); x.lineTo(cx + s * 26, 38); x.lineTo(cx, depth + 3); x.closePath(); x.fill(); x.stroke();
+				x.fillStyle = JACKET; x.beginPath(); x.moveTo(cx + s * 26, 0); x.lineTo(cx + s * 20, 40); x.lineTo(cx + s * 5, 82); x.lineTo(cx + s * 9, H); x.lineTo(cx + s * 128, H); x.lineTo(cx + s * 128, 0); x.closePath(); x.fill();
+				x.fillStyle = shade(JACKET, 1.16); x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 1.2;
+				x.beginPath(); x.moveTo(cx + s * 24, 0); x.lineTo(cx + s * 37, 8); x.lineTo(cx + s * 35, 32); x.lineTo(cx + s * 27, 31); x.lineTo(cx + s * 30, 39); x.lineTo(cx + s * 4, 84); x.lineTo(cx + s * 14, 40); x.closePath(); x.fill(); x.stroke();
 			}
-		};
-		switch (l.outfit) {
-			case 'shirt':
-				for (let i = 0; i < W; i += 7) { x.fillStyle = shade(l.top2, 1, 0.75); x.fillRect(i, 0, 2, H); }
-				x.fillStyle = 'rgba(0,0,0,.14)'; x.fillRect(cx - 7, 12, 1, H); x.fillRect(cx + 7, 12, 1, H);
-				buttons(6, 26, 16); tie(); collar(shade(l.top, 1.3));
-				x.strokeStyle = 'rgba(30,40,60,.45)'; x.strokeRect(cx + 26, 40, 22, 22);
-				x.fillStyle = '#2244aa'; x.fillRect(cx + 31, 33, 3, 13); x.fillStyle = '#aa2222'; x.fillRect(cx + 36, 34, 3, 12); x.fillStyle = '#222'; x.fillRect(cx + 41, 33, 3, 13);
-				break;
-			case 'cardigan':
-				x.fillStyle = l.top2; x.beginPath(); x.moveTo(cx - 24, 0); x.lineTo(cx + 24, 0); x.lineTo(cx + 6, 72); x.lineTo(cx + 6, H); x.lineTo(cx - 6, H); x.lineTo(cx - 6, 72); x.closePath(); x.fill();
-				for (let i = 0; i < H; i += 3) { x.fillStyle = 'rgba(0,0,0,.09)'; x.fillRect(0, i, cx - 8, 1); x.fillRect(cx + 8, i, cx, 1); }
-				buttons(4, 74, 14, '#d8b45a');
-				for (let i = -6; i <= 6; i++) { x.fillStyle = '#f3ead8'; x.beginPath(); x.arc(cx + i * 3.6, 10 + Math.cos(i / 6 * 1.4) * 10, 2.3, 0, 7); x.fill(); }
-				break;
-			case 'hoodie':
-				x.fillStyle = l.top2; x.beginPath(); x.ellipse(cx, 0, 34, 17, 0, 0, 7); x.fill();
-				x.fillStyle = shade(l.top, 0.7); x.beginPath(); x.moveTo(cx - 28, H); x.lineTo(cx - 34, 88); x.lineTo(cx + 34, 88); x.lineTo(cx + 28, H); x.fill();
-				x.fillStyle = '#efefe6'; x.fillRect(cx - 9, 12, 2, 26); x.fillRect(cx + 7, 12, 2, 22);
-				break;
-			case 'blazer': lapels(l.top2, 62); buttons(2, 72, 20, '#e6c35c'); break;
-			case 'suit':
-				lapels(l.top2, 74); buttons(2, 80, 19, '#1b1b1f');
-				x.fillStyle = l.tie ?? '#e9e9ee'; x.beginPath(); x.moveTo(cx + 34, 44); x.lineTo(cx + 40, 35); x.lineTo(cx + 47, 44); x.fill();
-				break;
-			case 'vest':
-				x.fillStyle = l.top2; x.fillRect(cx - 9, 0, 18, 30);
-				for (const y of [58, 90]) { x.fillStyle = '#d6dc4e'; x.fillRect(0, y - 3, W, 16); x.fillStyle = '#e2e6e4'; x.fillRect(0, y, W, 10); }
-				for (const s of [-1, 1]) { x.fillStyle = '#e2e6e4'; x.fillRect(cx + s * 32 - 5, 0, 10, 58); }
-				x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(cx - 1, 26, 2, H);
-				break;
-			case 'tee': x.fillStyle = l.top2; x.beginPath(); x.ellipse(cx, 0, 22, 10, 0, 0, 7); x.fill(); break;
-			case 'apron':
-				for (let i = 0; i < 90; i++) { x.fillStyle = r() > 0.5 ? '#eef2f8' : '#8fb0d8'; x.fillRect(r() * W, r() * H, 3, 3); }
-				x.fillStyle = l.top2; x.beginPath(); x.moveTo(cx - 25, 22); x.lineTo(cx + 25, 22); x.lineTo(cx + 33, 70); x.lineTo(cx + 56, 76); x.lineTo(cx + 56, H); x.lineTo(cx - 56, H); x.lineTo(cx - 56, 76); x.lineTo(cx - 33, 70); x.closePath(); x.fill();
-				x.strokeStyle = l.top2; x.lineWidth = 6; x.beginPath(); x.moveTo(cx - 21, 24); x.lineTo(cx - 25, 0); x.moveTo(cx + 21, 24); x.lineTo(cx + 25, 0); x.stroke();
-				x.fillStyle = '#c0392b'; x.font = '15px Jersey'; x.textAlign = 'center'; x.fillText('FIKA', cx, 50);
-				x.beginPath(); x.arc(cx - 4, 60, 4.4, 0, 7); x.arc(cx + 4, 60, 4.4, 0, 7); x.fill(); x.beginPath(); x.moveTo(cx - 8, 62); x.lineTo(cx, 71); x.lineTo(cx + 8, 62); x.fill();
-				break;
+			x.fillStyle = '#15151a'; x.beginPath(); x.arc(cx + 7, 92, 2.6, 0, 7); x.fill();
 		}
-		if (l.print) {
-			x.fillStyle = l.outfit === 'tee' ? '#7ee08a' : '#f6f4e6'; x.textAlign = 'center';
-			const rows = l.print.split('\n'), fs = rows.length > 1 ? 24 : 21;
-			x.font = `${fs}px ${l.outfit === 'tee' ? 'VT' : 'Jersey'}`;
-			rows.forEach((t, i) => x.fillText(t, cx, 58 + i * 21));
-		}
-		// ID badge for the regulars.
-		if (l.outfit === 'cardigan' || l.outfit === 'blazer' || l.outfit === 'tee') {
-			x.strokeStyle = '#2f5fae'; x.lineWidth = 2; x.beginPath(); x.moveTo(cx - 14, 0); x.lineTo(cx - 27, 74); x.lineTo(cx - 36, 0); x.stroke();
-			x.fillStyle = '#f4f4f0'; x.fillRect(cx - 35, 72, 16, 22); x.fillStyle = '#c98'; x.fillRect(cx - 31, 76, 8, 8); x.fillStyle = '#456'; x.fillRect(cx - 32, 87, 10, 2);
-		}
+		// Name badge.
+		x.font = '12px Jersey';
+		const bw = Math.min(33, Math.max(27, x.measureText(name).width + 6)), bx = cx + (l.boss ? 32 : 13), by = l.boss ? 44 : 35;
+		x.fillStyle = 'rgba(0,0,0,.4)'; x.fillRect(bx + 1, by + 1, bw, 13);
+		x.fillStyle = l.boss ? '#f0cf63' : '#f4f5f2'; x.fillRect(bx, by, bw, 13);
+		x.fillStyle = '#16181d'; x.textAlign = 'center'; x.fillText(name, bx + bw / 2, by + 10, bw - 5);
 		// Folds and shading.
-		for (let i = 0; i < 26; i++) { const px = r() * W, py = 24 + r() * 100; x.strokeStyle = r() > 0.35 ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.04)'; x.lineWidth = 4 + r() * 5; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + 9, py + 6, px + (r() - 0.5) * 36, py + 14); x.stroke(); }
+		for (let i = 0; i < 26; i++) { const px = r() * W, py = 24 + r() * 100; x.strokeStyle = r() > 0.35 ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.035)'; x.lineWidth = 4 + r() * 5; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + 9, py + 6, px + (r() - 0.5) * 36, py + 14); x.stroke(); }
 		for (const s of [-1, 1]) blob(x, cx + s * 62, 70, 30, 70, 'rgba(0,0,0,.22)');
 		blob(x, cx, 128, 120, 18, 'rgba(0,0,0,.25)');
-		grain(x, W, H, 15, seed);
+		grain(x, W * 2, H * 2, 13, seed, 2);
 	});
 }
 
-export function clothTexture(color: string, seed: number, stripe?: string): THREE.CanvasTexture {
+export function clothTexture(color: string, seed: number): THREE.CanvasTexture {
 	return painted(64, 64, (x, w, h) => {
 		x.fillStyle = color; x.fillRect(0, 0, w, h);
-		if (stripe) for (let i = 0; i < w; i += 7) { x.fillStyle = shade(stripe, 1, 0.75); x.fillRect(i, 0, 2, h); }
 		const r = rng(seed);
 		for (let i = 0; i < 12; i++) { x.strokeStyle = r() > 0.35 ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.04)'; x.lineWidth = 3 + r() * 4; x.beginPath(); const y = r() * h; x.moveTo(r() * w, y); x.lineTo(r() * w, y + 7); x.stroke(); }
 		x.fillStyle = 'rgba(255,255,255,.05)'; x.fillRect(31, 0, 2, h);

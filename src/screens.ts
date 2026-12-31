@@ -3,10 +3,11 @@ import type { App } from './main.ts';
 import { DAYS, type Game, type Report } from './game.ts';
 import { HAMMERS } from './hammer.ts';
 import { SH, SW, type Ui } from './monitor.ts';
-import { PEOPLE } from './people.ts';
+import { OPTIONS } from './looks.ts';
+import { ACTS, BOSSES, EMMY, EVERYONE, type Act } from './people.ts';
 import { clamp } from './util.ts';
 
-export type Screen = 'menu' | 'week' | 'howto' | 'options' | 'hammers' | 'scores' | 'intro' | 'mail' | 'pause' | 'report' | 'ending' | 'name';
+export type Screen = 'menu' | 'week' | 'howto' | 'options' | 'hammers' | 'scores' | 'intro' | 'mail' | 'pause' | 'report' | 'ending' | 'name' | 'staff';
 
 const GRADE = { MVG: ['Mycket väl godkänd', '#1f7a3a'], VG: ['Väl godkänd', '#2a50b8'], G: ['Godkänd', '#8a6a1a'], IG: ['Icke godkänd', '#b3261c'] } as const;
 
@@ -30,12 +31,21 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 			['howto', 'How to drämma', () => app.go('howto')],
 			['hammers', 'Tool cupboard', () => app.go('hammers')],
 			['scores', 'High scores', () => app.go('scores')],
+			['staff', 'Staff photos', () => app.editPerson('emmy')],
 			['options', 'Options', () => app.go('options')],
 		];
-		items.forEach(([id, label, act], i) => ui.button(id, 172, 200 + i * 37, 296, 33, label, act, { font: 'Jersey', size: 25 }));
-		const icon = (x: number, y: number, label: string, p: string) => { app.portrait(ui.x, p, x, y, 62, 62); ui.text(label, x + 31, y + 80, { size: 20, align: 'center', color: '#fff' }); };
-		icon(44, 176, 'Kenneth.exe', 'kenneth'); icon(44, 272, 'Fika.bat', 'birgitta');
-		icon(534, 176, 'Göran.sys', 'goran'); icon(534, 272, 'intern.tmp', 'magnus');
+		items.forEach(([id, label, act], i) => ui.button(id, 172, 197 + i * 33, 296, 30, label, act, { font: 'Jersey', size: 24 }));
+		// Four faces on the desktop. They open like anything else on a desktop.
+		const icon = (x: number, y: number, label: string, p: string, size = 62) => {
+			const id = `icon-${p}`, on = ui.hover === id || (ui.keys && ui.focus === id);
+			if (on) { ui.x.fillStyle = '#ffe08a'; ui.x.fillRect(x - 5, y - 5, size + 10, size + 10); }
+			app.portrait(ui.x, p, x, y, size, size);
+			ui.text(label, x + size / 2, y + size + 19, { size: 21, align: 'center', color: '#fff' });
+			ui.regions.push({ id, x: x - 5, y: y - 5, w: size + 10, h: size + 28, act: () => app.editPerson(p) });
+		};
+		icon(32, 172, 'My photo', EMMY.id, 86);
+		icon(44, 306, 'tina.exe', 'tina');
+		icon(534, 184, 'nerko.sys', BOSSES[0].id); icon(534, 294, 'tuka.sys', BOSSES[1].id);
 		ui.taskbar(app.wallClock());
 	},
 
@@ -61,18 +71,25 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 			y += 10;
 			const rows: [string, string][] = [['Mouse', 'Aim. Click to swing the hammer.'], ['1  2  3', 'Answer the email on the screen'], ['Space', 'Coffee: slows everyone down'], ['P / Esc', 'Pause'], ['M', 'Music on or off'], ['F', 'Full screen']];
 			rows.forEach(([k, v], i) => { ui.bevel(34, y + i * 34 - 6, 104, 29, false, '#f2efe2'); ui.text(k, 86, y + i * 34 + 16, { size: 23, font: 'Jersey', align: 'center' }); ui.text(v, 154, y + i * 34 + 16, { size: 26 }); });
+		} else if (p === 1) {
+			EVERYONE.slice(1).forEach((q, i) => {
+				const c = i % 4, r = Math.floor(i / 4), x = 26 + c * 148, y = 42 + r * 88, id = `who-${q.id}`, on = ui.hover === id || (ui.keys && ui.focus === id);
+				ui.bevel(x, y, 144, 84, true, on ? '#fff3b8' : q.boss ? '#ffd9cf' : '#f6f4ea');
+				app.portrait(ui.x, q.id, x + 9, y + 9, 66, 66);
+				ui.text(q.name, x + 82, y + 38, { size: q.name.length > 5 ? 20 : 24, font: 'Jersey', color: q.boss ? '#a01c10' : '#111' });
+				if (q.boss) ui.text('Boss', x + 82, y + 60, { size: 22, color: '#a01c10' });
+				ui.regions.push({ id, x, y, w: 144, h: 84, act: () => app.editPerson(q.id) });
+			});
 		} else {
-			const ids = Object.keys(PEOPLE);
-			ids.forEach((id, i) => {
-				const q = PEOPLE[id], c = i % 3, r = Math.floor(i / 3), x = 28 + c * 196, y = 44 + r * 116;
-				ui.bevel(x, y, 192, 112, true, q.friendly ? '#ffd9cf' : '#f6f4ea');
-				app.portrait(ui.x, id, x + 6, y + 6, 58, 58);
-				ui.text(q.name, x + 70, y + 27, { size: 24, font: 'Jersey', color: q.friendly ? '#a01c10' : '#111' });
-				ui.text(q.role, x + 70, y + 48, { size: 21, color: '#555' });
-				ui.para(q.friendly ? (id === 'goran' ? 'Never hit. Look busy!' : 'Never hit. Gives buns!') : q.blurb, x + 8, y + 82, 180, { size: 20, lh: 17 });
+			(Object.keys(ACTS) as Act[]).forEach((id, i) => {
+				const q = ACTS[id], c = i % 2, r = Math.floor(i / 2), x = 26 + c * 296, y = 42 + r * 88;
+				ui.bevel(x, y, 292, 84, true, q.friendly ? '#ffd9cf' : '#f6f4ea');
+				app.portrait(ui.x, `act-${id}`, x + 8, y + 8, 68, 68);
+				ui.text(q.name, x + 86, y + 28, { size: 25, font: 'Jersey', color: q.friendly ? '#a01c10' : '#111' });
+				ui.para(q.tip, x + 86, y + 49, 200, { size: 22, lh: 19 });
 			});
 		}
-		ui.button('page', 304, 398, 150, 38, p ? 'Controls' : 'Who is who', () => { app.howPage = p ? 0 : 1; });
+		ui.button('page', 304, 398, 150, 38, ['Who is who', 'Who does what', 'Controls'][p], () => { app.howPage = (p + 1) % 3; });
 		ui.button('back', 466, 398, 146, 38, 'Back', () => app.go('menu'));
 		ui.taskbar(app.wallClock());
 	},
@@ -87,7 +104,7 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 			ui.button(`${id}+`, 508, y, 38, 36, '+', () => app.setVolume(id, s[id] + 0.1), { size: 30 });
 		};
 		level('sound', 'Sound', 88);
-		level('music', 'Lift music', 136);
+		level('music', 'Store music', 136);
 		ui.text('Graphics', 84, 214);
 		(['chunky', 'classic', 'smooth'] as const).forEach((q, i) => ui.button(q, 250 + i * 100, 188, 96, 36, { chunky: '1996', classic: '1999', smooth: '2003' }[q], () => app.setQuality(q), { on: s.quality === q }));
 		ui.text('Screen shake', 84, 264);
@@ -128,17 +145,17 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 
 	intro(ui, app) {
 		const d = DAYS[app.day];
-		ui.window(40, 16, 560, 426, `Memo from Göran`);
+		ui.window(40, 16, 560, 426, `Memo from ${BOSSES[app.day % 2].name}`);
 		ui.wordArt(d.sv.toUpperCase(), SW / 2, 98, 62, -0.1, 6);
 		let y = ui.para(d.memo, 64, 134, 516, { size: 27, lh: 24 }) - 2;
 		ui.text(app.day ? 'New today:' : 'Expected visitors:', 64, y + 8, { font: 'Jersey', size: 26, color: '#a01c10' });
 		y += 17;
 		d.news.forEach((n, i) => {
-			const q = PEOPLE[n.who], yy = y + i * 78;
+			const q = ACTS[n], yy = y + i * 78;
 			ui.bevel(64, yy, 512, 73, true, q.friendly ? '#ffd9cf' : '#f6f4ea');
-			app.portrait(ui.x, n.who as string, 70, yy + 6, 61, 61);
-			ui.text(`${q.name}, ${q.role}`, 148, yy + 32, { font: 'Jersey', size: 27, color: q.friendly ? '#a01c10' : '#111' });
-			ui.text(n.tip, 148, yy + 58, { size: 26 });
+			app.portrait(ui.x, `act-${n}`, 70, yy + 6, 61, 61);
+			ui.text(q.name, 148, yy + 32, { font: 'Jersey', size: 27, color: q.friendly ? '#a01c10' : '#111' });
+			ui.text(q.tip, 148, yy + 58, { size: 26 });
 		});
 		ui.button('go', 384, 396, 194, 40, 'Clock in', () => app.startDay(app.day), { font: 'Jersey', size: 28, fill: '#ffe08a' });
 		ui.button('back', 62, 396, 120, 40, 'Back', () => app.go(app.save.unlocked ? 'week' : 'menu'));
@@ -193,14 +210,35 @@ const SCREENS: Record<Screen, (ui: Ui, app: App) => void> = {
 		ui.wordArt('TREVLIG HELG!', SW / 2, 122, 66, -0.1, 6);
 		ui.text('This certifies that', SW / 2, 160, { align: 'center' });
 		ui.text(app.save.name, SW / 2, 200, { align: 'center', font: 'Jersey', size: 44, color: '#0a2a86' });
-		ui.para('has answered email for five whole days, defended the weekend, and given the entire office a headache.', 84, 230, 480, { size: 27 });
+		ui.para('has answered email for five whole days, defended the weekend, and given the entire store a headache.', 84, 230, 480, { size: 27 });
 		ui.text(`Friday: ${r.score}`, 90, 330, { font: 'Jersey', size: 28 });
 		ui.text(`Whole week: ${app.save.best.reduce((a, b) => a + b, 0)}`, 90, 360, { font: 'Jersey', size: 28, color: '#a01c10' });
-		app.portrait(x, 'goran-hurt', 496, 286, 78, 78);
-		ui.text('Göran, CEO', 484, 360, { size: 22, align: 'right' });
+		BOSSES.forEach((q, i) => { app.portrait(x, `${q.id}-hurt`, 398 + i * 92, 262, 78, 78); ui.text(q.name, 437 + i * 92, 359, { size: 22, align: 'center' }); });
 		ui.button('report', 42, 396, 190, 38, 'See time report', () => app.go('report'));
 		ui.button('menu', 408, 396, 190, 38, 'Go home', () => app.go('menu'), { font: 'Jersey', size: 26, fill: '#ffe08a' });
 		ui.taskbar('16:59');
+	},
+
+	staff(ui, app) {
+		const p = app.person, style = app.styles[p.id];
+		ui.window(6, 4, 628, 438, 'Staff photos');
+		const flip = (by: number) => app.editPerson(EVERYONE[(EVERYONE.indexOf(p) + by + EVERYONE.length) % EVERYONE.length].id);
+		ui.stepper('person', 18, 40, 218, 36, '', p.name, flip, { labelW: 0 });
+		ui.bevel(16, 82, 222, 222, true, '#222');
+		const live = app.livePhoto;
+		if (live) ui.x.drawImage(live, 19, 85, 216, 216);
+		if (p === EMMY || p.boss) { ui.x.fillStyle = p.boss ? '#a01c10' : '#0a2a86'; ui.x.fillRect(19, 277, p.boss ? 58 : 48, 24); ui.text(p.boss ? 'BOSS' : 'YOU', 27, 296, { size: 23, font: 'Jersey', color: '#fff' }); }
+		OPTIONS.filter(o => o.id !== 'voice' || p !== EMMY).forEach((o, i) => {
+			const c = o.choices.find(k => k.name === style[o.id])!;
+			ui.stepper(o.id, 252, 40 + i * 27, 370, 25, o.label, o.id === 'color' && style.hair === 'Headscarf' ? `${c.name} scarf` : c.name, by => app.restyle(o.id, by), { swatch: c.swatch, labelW: 88 });
+		});
+		ui.button('random', 16, 312, 108, 36, 'Random', () => app.randomPerson());
+		ui.button('reset', 130, 312, 108, 36, 'Reset', () => app.resetPerson());
+		if (app.linked) ui.button('keep', 16, 354, 222, 36, 'Keep these photos', () => app.keepLinked(), { fill: '#ffe08a' });
+		else ui.button('share', 16, 354, 222, 36, 'Copy share link', () => app.share());
+		ui.button('back', 500, 398, 122, 38, 'Done', () => app.go('menu'), { font: 'Jersey', size: 26, fill: '#ffe08a' });
+		ui.para(app.note?.text ?? (app.linked ? 'These photos came with a link. Keep them, or change one.' : 'Saved in this browser. A share link shows your photos to someone else.'), 18, 410, 474, { size: 22, lh: 19, color: app.note ? (app.note.good ? '#1f7a3a' : '#b3261c') : '#333' });
+		ui.taskbar(app.wallClock());
 	},
 
 	name(ui, app) {
@@ -269,6 +307,6 @@ function mail(ui: Ui, g: Game, app: App) {
 		x.fillStyle = '#b8864e'; x.fillRect(-5, -8, 10, 74); x.fillStyle = '#d0331f'; x.fillRect(-32, -30, 64, 30); x.fillStyle = '#f7cf2e'; x.fillRect(-40, -32, 9, 34); x.fillRect(31, -32, 9, 34); x.restore();
 		ui.text('Inbox empty. Enjoy the silence.', SW / 2, 384, { align: 'center', color: '#7fe08a', size: 28 });
 	}
-	ui.text(g.watched ? 'Göran is watching: answers give double points' : g.finale ? 'Out of office (almost)' : 'Press 1, 2 or 3 to answer', 20, 431, { size: 25, color: g.watched ? '#a01c10' : '#333' });
+	ui.text(g.watcher ? `${g.watcher.person.name} is watching: answers give double points` : g.inFinale ? 'Out of office (almost)' : 'Press 1, 2 or 3 to answer', 20, 431, { size: 25, color: g.watched ? '#a01c10' : '#333' });
 	ui.taskbar(g.clock, g.overtime ? 'Overtime' : g.day.name);
 }

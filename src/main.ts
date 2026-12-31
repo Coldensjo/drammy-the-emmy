@@ -1,13 +1,15 @@
 // Start-up, input, camera and the switch between screens.
 import * as THREE from 'three';
 import { Audio } from './audio.ts';
-import { Body } from './body.ts';
+import { forget } from './body.ts';
+import { Booth, type Shot } from './booth.ts';
 import { DAYS, Game, type Report } from './game.ts';
 import { HAMMERS, Hammer } from './hammer.ts';
 import { Hud } from './hud.ts';
+import { buildLook, complete, decode, encode, randomStyle, step, type Look, type Style } from './looks.ts';
 import { Monitor } from './monitor.ts';
 import { Office } from './office.ts';
-import { PEOPLE, type Look, type Person } from './people.ts';
+import { ACTS, BOSSES, EMMY, EVERYONE, asks, type Act, type Person } from './people.ts';
 import { View, type Quality } from './render.ts';
 import { drawScreen, type Screen } from './screens.ts';
 import { load, store } from './storage.ts';
@@ -15,10 +17,11 @@ import { canvas } from './textures.ts';
 import { clamp, damp, rand, smooth } from './util.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
-const YOU: Look = {
-	height: 1, headW: 0.98, headH: 1, jaw: 0.96, nose: 0.9, belly: 0, skin: '#deac8c', blush: 0.4, age: 0.25, hair: 'messy', hairColor: '#4a3526', brow: 1,
-	eye: '#5a7a6a', stubble: 0.12, glasses: 'round', outfit: 'shirt', top: '#dfe4ea', top2: '#c3cedd', tie: '#3a6a8a', legs: '#333', shoes: '#222',
-};
+/** Where share links point, also when the game runs from a file. */
+const HOME = 'https://coldensjo.github.io/drammy-the-emmy/';
+const person = (id: string) => EVERYONE.find(p => p.id === id)!;
+/** Who poses for which trick on the help pages. */
+const MODELS: Record<Act, string> = { walk: 'john', desk: 'filip', buns: 'linnea', box: 'jocke', roof: 'amin', run: 'amanda', duck: 'ilyas', boss: 'nerko' };
 
 export class App {
 	save = load();
@@ -36,6 +39,19 @@ export class App {
 	rank = -1;
 	typed = '';
 	howPage = 0;
+	/** Everyone's current photo settings. */
+	styles: Record<string, Style> = {};
+	/** The photos came with a link and are not saved yet. */
+	linked = false;
+	/** Whose photo is being edited. */
+	person: Person = EMMY;
+	livePhoto?: HTMLCanvasElement;
+	note?: { text: string; good: boolean; left: number };
+	private booth!: Booth;
+	private posing?: Look;
+	private touched = new Set<string>();
+	private queue: string[] = [];
+	private lastNote = '';
 	private retype = false;
 	private portraits = new Map<string, HTMLCanvasElement>();
 	private aim = new THREE.Vector2(0, 0);
@@ -59,11 +75,13 @@ export class App {
 		this.view.camera.add(this.hammer.group);
 		this.view.scene.add(this.view.camera);
 		this.hud = new Hud(() => this.game.drinkCoffee(), () => this.pause());
-		this.game = new Game(this.view, this.office, this.hammer, this.audio, this.hud, this.monitor, this.save);
+		this.game = new Game(this.view, this.office, this.hammer, this.audio, this.hud, this.monitor, this.save, id => this.look(id));
 		this.game.onEnd = r => this.end(r);
 		this.view.quality = this.save.quality;
 		this.setHammer(this.save.hammer, true);
-		this.makePortraits();
+		this.booth = new Booth(this.view.renderer);
+		this.loadStyles();
+		this.photograph(EVERYONE.map(p => p.id));
 		this.makeCursors();
 		this.view.resize();
 		this.input();
@@ -96,50 +114,115 @@ export class App {
 		});
 	}
 
-	/** Photo-booth pass: renders every face once into a small canvas. */
-	private makePortraits() {
-		const r = this.view.renderer, size = 96, rt = new THREE.WebGLRenderTarget(size, size), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 10), scene = new THREE.Scene(), px = new Uint8Array(size * size * 4);
-		const shoot = (id: string, p: Person, seed: number, bg: string, set: (b: Body) => void) => {
-			const b = new Body(p, seed);
-			set(b);
-			scene.background = new THREE.Color(bg);
-			// Stand where the office lighting is good.
-			b.root.position.set(0.9, 0, -1.6);
-			scene.add(b.root);
-			for (let i = 0; i < 40; i++) b.update(0.03, cam);
-			b.root.updateWorldMatrix(true, true);
-			const c = b.headCenter();
-			cam.position.set(c.x, c.y + 0.02, c.z + 1.28 * p.look.height);
-			cam.lookAt(c.x, c.y - 0.005, c.z);
-			r.setRenderTarget(rt); r.clear(); r.render(scene, cam);
-			r.readRenderTargetPixels(rt, 0, 0, size, size, px);
-			const [cv, x] = canvas(size, size), img = x.createImageData(size, size);
-			for (let y = 0; y < size; y++) img.data.set(px.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
-			for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
-			x.putImageData(img, 0, 0);
-			this.portraits.set(id, cv);
-			b.dispose();
-		};
-		const seeds: Record<string, number> = { kenneth: 5, gunilla: 18, magnus: 31, jessica: 44, svenake: 57, ulf: 70, patrik: 83, birgitta: 96, goran: 109 };
-		for (const p of Object.values(PEOPLE)) shoot(p.id, p, seeds[p.id], p.friendly ? '#a8574a' : '#4a7078', b => { b.lookYaw = 0.22; b.lookPitch = 0; });
-		shoot('goran-hurt', PEOPLE.goran, 109, '#8a6a4a', b => { b.mood = 'hurt'; b.bonk(); });
-		const you: Person = { ...PEOPLE.kenneth, id: 'you', look: YOU }, bg = '#3a4a52';
-		shoot('you0', you, 222, bg, b => { b.lookYaw = 0; });
-		shoot('you1', you, 222, bg, b => { b.lookYaw = -0.5; });
-		shoot('you2', you, 222, bg, b => { b.lookYaw = 0.5; });
-		shoot('you3', you, 222, bg, b => { b.mood = 'hurt'; });
-		shoot('you4', you, 222, bg, b => { b.talking = true; b.lookPitch = -0.12; });
-		shoot('you5', you, 222, bg, b => { b.mood = 'dizzy'; });
-		r.setRenderTarget(null);
-		rt.dispose();
-		this.hud.setFaces([0, 1, 2, 3, 4, 5].map(i => this.portraits.get(`you${i}`)!));
+	/* --------------------------------------------------------- staff photos */
+
+	/** Saved photos, unless the address carries someone else's. Those stay on loan until they are kept. */
+	private loadStyles() {
+		const code = /^#looks=([0-9a-z]+)$/.exec(location.hash)?.[1], shared = code ? decode(code, EVERYONE.length) : undefined;
+		this.linked = !!shared;
+		EVERYONE.forEach((p, i) => { this.styles[p.id] = shared ? shared[i] : complete(this.save.styles[p.id], p.style); });
 	}
 
-	portrait(x: CanvasRenderingContext2D, id: string, px: number, py: number, w: number, h: number) {
-		const c = this.portraits.get(id);
-		if (!c) return;
+	look(id: string): Look { return buildLook(this.styles[id], { boss: person(id).boss }); }
+
+	/** Poses, by portrait key. */
+	private shoot(key: string) {
+		const [id, pose] = key.split('-'), act = id === 'act' ? pose as Act : undefined, who = act ? MODELS[act] : id === 'you' ? EMMY.id : id;
+		const mood = (n: string): Shot => ({
+			bg: '#3a4a52', pose: b => {
+				b.lookYaw = [0, -0.5, 0.5][+n] ?? 0.22;
+				if (n === '3') b.mood = 'hurt';
+				if (n === '4') { b.talking = true; b.lookPitch = -0.12; }
+				if (n === '5') b.mood = 'dizzy';
+			},
+		});
+		const shot: Shot = act ? { act, zoom: act === 'boss' ? 1 : 1.5, bg: ACTS[act].friendly ? '#a8574a' : '#4a7078' }
+			: id === 'you' ? mood(pose) : pose === 'hurt' ? { bg: '#8a6a4a', pose: b => { b.mood = 'hurt'; b.bonk(); } }
+				: { bg: person(id).boss ? '#a8574a' : id === EMMY.id ? '#4a86a8' : '#4a7078' };
+		this.portraits.set(key, this.booth.shoot(this.look(who), person(who).name, shot));
+	}
+
+	/** Queues every picture these people are in. One is taken per frame, so nothing stutters. */
+	private photograph(ids: string[]) {
+		const keys = ids.flatMap(id => [id, ...(id === EMMY.id ? [0, 1, 2, 3, 4, 5].map(i => `you-${i}`) : []), ...(person(id).boss ? [`${id}-hurt`] : []), ...Object.entries(MODELS).filter(([, m]) => m === id).map(([a]) => `act-${a}`)]);
+		for (const k of keys) this.portraits.delete(k);
+		this.queue = [...new Set([...this.queue, ...keys])];
+		if (ids.includes(EMMY.id)) this.hammer.setSkin(this.look(EMMY.id).skin);
+	}
+
+	private develop() {
+		const key = this.queue.shift();
+		if (!key) return;
+		if (!this.portraits.has(key)) this.shoot(key);
+		if (key === 'you-5') this.hud.setFaces([0, 1, 2, 3, 4, 5].map(i => this.portraits.get(`you-${i}`)!));
+	}
+
+	portrait(x: CanvasRenderingContext2D, key: string, px: number, py: number, w: number, h: number) {
+		const c = this.portraits.get(key);
 		x.fillStyle = '#222'; x.fillRect(px - 2, py - 2, w + 4, h + 4);
-		x.drawImage(c, px, py, w, h);
+		if (c) x.drawImage(c, px, py, w, h);
+	}
+
+	editPerson(id: string) {
+		if (this.screen !== 'staff') this.go('staff'); else this.audio.click();
+		this.closePhoto();
+		this.person = person(id);
+		this.pose();
+	}
+
+	/** Puts the current look in front of the editor camera and throws away the previous one. */
+	private pose() {
+		const old = this.posing, look = this.look(this.person.id);
+		this.livePhoto = this.booth.preview(0, { look, name: this.person.name });
+		if (old && JSON.stringify(old) !== JSON.stringify(look)) forget(old, this.person.name);
+		this.posing = look;
+	}
+
+	/** New pictures for whoever was changed. */
+	private closePhoto() {
+		this.booth.close();
+		this.livePhoto = this.posing = undefined;
+		if (this.touched.size) this.photograph([...this.touched]);
+		this.touched.clear();
+	}
+
+	private setStyle(style: Style) {
+		const id = this.person.id;
+		this.styles[id] = style;
+		this.touched.add(id);
+		this.keepLinked(true);
+		this.pose();
+	}
+	restyle(id: string, by: number) {
+		this.setStyle(step(this.styles[this.person.id], id, by));
+		if (id === 'voice') { const p = this.person, lines = asks(p.boss ? 'boss' : 'walk', this.look(p.id).voice); this.audio.say(lines[Math.floor(Math.random() * lines.length)].id, { channel: 'sample' }); } else this.audio.click();
+	}
+	randomPerson() { this.audio.click(); this.setStyle({ ...randomStyle(), voice: this.styles[this.person.id].voice }); }
+	resetPerson() { this.audio.click(); this.setStyle({ ...this.person.style }); }
+
+	/** Makes the current photos this browser's own. */
+	keepLinked(quiet = false) {
+		if (this.linked) { this.linked = false; history.replaceState(null, '', location.pathname + location.search); }
+		this.save.styles = Object.fromEntries(EVERYONE.filter(p => Object.entries(p.style).some(([k, v]) => this.styles[p.id][k] !== v)).map(p => [p.id, this.styles[p.id]]));
+		this.persist();
+		if (!quiet) { this.audio.click(); this.say('Photos kept in this browser.', true); }
+	}
+
+	async share() {
+		this.audio.click();
+		const text = `${HOME}#looks=${encode(EVERYONE.map(p => this.styles[p.id]))}`;
+		let ok = true;
+		try { await navigator.clipboard.writeText(text); } catch { ok = legacyCopy(text); }
+		this.say(ok ? 'Link copied. Whoever opens it plays with these photos.' : 'Copy failed: the browser said no. Try it on the game\'s own web page.', ok);
+	}
+
+	/** One message for the eyes and for screen readers. */
+	private say(text: string, good: boolean) {
+		this.note = { text, good, left: 5 };
+		this.drawT = 0;
+		// A repeated message would not be read out again without a small difference.
+		this.lastNote = text === this.lastNote ? `${text}\u00A0` : text;
+		this.hud.announce(this.lastNote);
 	}
 
 	private makeCursors() {
@@ -160,6 +243,7 @@ export class App {
 
 	go(s: Screen) {
 		this.audio.click();
+		if (this.screen === 'staff') { this.closePhoto(); this.note = undefined; }
 		this.screen = s;
 		this.monitor.ui.focus = '';
 		this.monitor.ui.hover = '';
@@ -266,8 +350,8 @@ export class App {
 			at(e);
 			ui.keys = false;
 			const p = this.monitor.pointer(this.aim, this.view.camera), r = p && ui.at(p.x, p.y);
-			if (this.menuOpen) { if (r) { ui.down = r.id; this.drawT = 0; if (this.touch) { r.act(); ui.down = ''; } } return; }
-			if (r) { ui.down = r.id; r.act(); return; }
+			if (this.menuOpen) { if (r) { ui.down = r.id; this.drawT = 0; if (this.touch) { r.act(p!.x); ui.down = ''; } } return; }
+			if (r) { ui.down = r.id; r.act(p!.x); return; }
 			if (!this.hammer.ready || !this.game.running) return;
 			const glass = this.monitor.over(this.aim, this.view.camera);
 			if (glass) {
@@ -284,12 +368,13 @@ export class App {
 			ui.down = '';
 			if (!this.menuOpen || this.touch) return;
 			const p = this.monitor.pointer(this.aim, this.view.camera), r = p && ui.at(p.x, p.y);
-			if (r?.id === id) r.act();
+			if (r?.id === id) r.act(p!.x);
 		});
 		v.addEventListener('contextmenu', e => { e.preventDefault(); this.game.drinkCoffee(); });
 		addEventListener('keydown', e => this.key(e));
 		addEventListener('resize', () => this.view.resize());
 		addEventListener('blur', () => this.pause());
+		addEventListener('hashchange', () => { if (!this.game.running) { if (this.screen === 'staff') this.go('menu'); this.loadStyles(); this.photograph(EVERYONE.map(p => p.id)); } });
 		// Nothing runs while nobody can see it.
 		document.addEventListener('visibilitychange', () => { if (document.hidden) { this.pause(); this.audio.suspend(); } else if (this.booted) this.audio.resume(); });
 	}
@@ -316,7 +401,8 @@ export class App {
 			e.preventDefault();
 			return;
 		}
-		if (k === 'ArrowDown' || k === 'ArrowRight' || (k === 'Tab' && !e.shiftKey)) ui.move(1);
+		if ((k === 'ArrowLeft' || k === 'ArrowRight') && ui.step(k === 'ArrowLeft' ? -1 : 1)) { /* changed a form line */ }
+		else if (k === 'ArrowDown' || k === 'ArrowRight' || (k === 'Tab' && !e.shiftKey)) ui.move(1);
 		else if (k === 'ArrowUp' || k === 'ArrowLeft' || k === 'Tab') ui.move(-1);
 		else if (k === 'Enter' || k === ' ') { if (!ui.focus) ui.move(1); else ui.press(); }
 		else if (k === 'Escape' || (low === 'p' && this.screen === 'pause')) {
@@ -371,17 +457,31 @@ export class App {
 		const ui = this.monitor.ui, p = this.touch ? undefined : this.monitor.pointer(this.aim, cam), r = p && ui.at(p.x, p.y);
 		const hover = r?.id ?? '';
 		if (hover !== ui.hover) { ui.hover = hover; this.drawT = 0; }
+		ui.px = p?.x ?? -1;
 		let cur = 'arrow';
 		if (r) cur = 'hand';
-		else if (playing && g.running && !p) { const t = g.targetAt(this.aim); cur = !t || !t.who.alive ? 'aim' : t.who.person.friendly || g.watched && !t.who.finale ? 'no' : 'hot'; }
+		else if (playing && g.running && !p) { const t = g.targetAt(this.aim); cur = !t || !t.who.alive ? 'aim' : t.who.friendly || g.watched && !g.inFinale ? 'no' : 'hot'; }
 		if (cur !== this.cursor) { this.cursor = cur; $('view').style.cursor = this.cursors[cur]; }
 
+		if (!playing && this.queue.length) { this.develop(); this.drawT = 0; }
+		if (this.screen === 'staff') this.livePhoto = this.booth.preview(dt);
+		if (this.note && (this.note.left -= dt) <= 0) this.note = undefined;
 		this.drawT -= dt;
 		if (this.drawT <= 0) { drawScreen(this); this.monitor.commit(); this.drawT = 1 / 15; }
 		this.hud.update(dt, { score: g.score, combo: g.combo, mult: g.mult, patience: g.patience, coffee: g.coffeeLeft > 0 ? g.coffeeLeft / 6 : g.coffee, coffeeOn: g.coffeeLeft > 0, mails: g.inbox.length, answered: g.stats.mails, quota: g.day.quota, clock: g.clock, day: g.overtime ? 'Overtime' : DAYS[g.dayIndex].name, watched: g.watched }, cam);
 		this.audio.music.tick();
 		this.view.render();
 	}
+}
+
+/** For pages that may not use the clipboard, such as embedded ones. */
+function legacyCopy(text: string) {
+	const focus = document.activeElement as HTMLElement | null, field = Object.assign(document.createElement('textarea'), { value: text });
+	field.setAttribute('readonly', '');
+	field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+	document.body.append(field);
+	field.select();
+	try { return document.execCommand('copy'); } catch { return false; } finally { field.remove(); focus?.focus({ preventScroll: true }); }
 }
 
 const app = new App();

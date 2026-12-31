@@ -36,6 +36,8 @@ html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; col
 #hud .pause:focus-visible, #hud .coffee:focus-visible { outline: 3px solid #ffb52e; }
 
 .bubble { position: absolute; left: 0; top: 0; max-width: min(300px, 62vw); padding: 6px 13px 7px; background: #fffef4; color: #17150f; border: 3px solid #17150f; border-radius: 15px; font-size: clamp(17px, 2.7vh, 25px); line-height: 1.02; text-align: center; text-wrap: balance; }
+.bubble b { display: block; font-weight: 400; font-size: .74em; line-height: 1; letter-spacing: .04em; color: #2f4a9c; }
+.bubble.boss b { color: #a01c10; }
 .bubble::after { content: ""; position: absolute; left: calc(var(--tail, 50%) - 9px); bottom: -14px; width: 15px; height: 13px; background: #17150f; clip-path: polygon(0 0, 100% 0, 35% 100%); }
 .bubble::before { content: ""; position: absolute; left: calc(var(--tail, 50%) - 6px); bottom: -8px; width: 9px; height: 9px; background: #fffef4; clip-path: polygon(0 0, 100% 0, 35% 100%); z-index: 1; }
 .bubble.below::after { bottom: auto; top: -14px; clip-path: polygon(35% 0, 100% 100%, 0 100%); }

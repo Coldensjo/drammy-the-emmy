@@ -175,7 +175,7 @@ export class Audio {
 }
 
 /* ---------------------------------------------------------------------------
-   Lift bossa. Eight bars of ii-V turnarounds with a wandering vibraphone. */
+   Store bossa. Eight bars of ii-V turnarounds with a wandering vibraphone. */
 
 const CHORDS: { bass: number; fifth: number; notes: number[]; scale: number[] }[] = [
 	{ bass: 38, fifth: 45, notes: [53, 57, 60, 64], scale: [62, 64, 65, 69, 72, 74] },
@@ -197,7 +197,7 @@ export class Music {
 	private phrase: (number | null)[] = [];
 	private last = 3;
 	bpm = 118;
-	/** 0 = lift music, 1 = deadline, 2 = Göran is coming for your weekend. */
+	/** 0 = store music, 1 = deadline, 2 = the bosses are coming for your weekend. */
 	heat = 0;
 
 	constructor(private a: Audio) { }

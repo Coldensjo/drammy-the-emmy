@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { Body } from './body.ts';
 import type { Office, Spot } from './office.ts';
-import type { Line, Person } from './people.ts';
-import { clamp, damp, pick } from './util.ts';
+import type { Look } from './looks.ts';
+import { ACTS, STAFF, asks, nags, type Act, type Person, type Spoken } from './people.ts';
+import { clamp, damp, pick, rand } from './util.ts';
 
 export type State = 'enter' | 'walk' | 'desk' | 'stun' | 'leave' | 'launch' | 'gone';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const SLOTS = [-0.98, -0.32, 0.34, 1.0, 1.66];
-const SLOT_Z = -1.86;
-const SEEDS: Record<string, number> = { kenneth: 5, gunilla: 18, magnus: 31, jessica: 44, svenake: 57, ulf: 70, patrik: 83, birgitta: 96, goran: 109 };
+const SLOT_Z = -1.92;
 
 export class Colleague {
 	body: Body;
@@ -23,10 +23,12 @@ export class Colleague {
 	/** Left the room hurt, as opposed to content. */
 	hurt = false;
 	dodges: number;
-	line: Line;
-	lineId: string;
-	/** Friday 16:45. */
-	finale = false;
+	line: Spoken;
+	/** Buns get handed out once. */
+	served = false;
+	speed: number;
+	/** Six recordings, fourteen people: a slightly different pace keeps them apart. */
+	readonly voiceRate: number;
 	hits = 0;
 	private route: THREE.Vector3[] = [];
 	private shove = 0;
@@ -36,28 +38,27 @@ export class Colleague {
 	private exiting = false;
 	speedUp = 1;
 
-	/** `face` 0 is the person from the staff list, higher numbers are their doubles. */
-	constructor(public person: Person, public spot: Spot, public slot: number, scene: THREE.Object3D, public face = 0) {
-		if (face) this.person = person = { ...person, look: { ...person.look, ...person.doubles![face - 1] } };
-		this.body = new Body(person, (SEEDS[person.id] ?? 1) + face * 1000);
-		this.hp = person.hp;
-		this.dodges = person.dodge ?? 0;
-		const i = Math.floor(Math.random() * person.ask.length);
-		this.line = person.ask[i];
-		this.lineId = `${person.id}.ask.${i}`;
+	constructor(public person: Person, public look: Look, public act: Act, public spot: Spot, public slot: number, scene: THREE.Object3D, /** Friday 16:45. */ public finale = false) {
+		const a = ACTS[act];
+		this.body = new Body(look, person.name, act);
+		this.hp = a.hp;
+		this.dodges = a.dodge;
+		this.speed = a.speed * rand(0.95, 1.08);
+		this.voiceRate = person.boss ? 1 : 0.94 + (STAFF.indexOf(person) * 5 % 14) * 0.01;
+		this.line = pick(asks(act, look.voice));
 		this.pos.copy(spot.path[0]);
 		this.route = spot.path.slice(1).map(p => p.clone());
 		const goal = V(SLOTS[slot], 0, SLOT_Z);
-		if (spot.id === 'ceiling') this.route = [V(spot.path[0].x, 1.62 + 1.68 * person.look.height, spot.path[0].z)];
-		else if (spot.id === 'desk') this.route = [V(goal.x, 0, SLOT_Z + 0.06)];
+		if (spot.id === 'ceiling') this.route = [V(spot.path[0].x, 1.62 + 1.68 * look.height, spot.path[0].z)];
+		else if (spot.id === 'desk') this.route = [V(goal.x, 0, SLOT_Z)];
 		else {
 			const mid = this.aisle();
 			if (mid) this.route.push(mid);
 			this.route.push(goal);
 		}
 		if (spot.id === 'ceiling') { this.pos.y = 4.75; this.body.pose = 'dangle'; }
-		if (spot.id === 'desk') this.pos.set(goal.x, -1.35, SLOT_Z + 0.06);
-		this.body.root.rotation.y = spot.id === 'wc' ? Math.PI / 2 : spot.id === 'kitchen' ? -Math.PI / 2 : 0;
+		if (spot.id === 'desk') this.pos.set(goal.x, -1.35, SLOT_Z);
+		this.body.root.rotation.y = spot.id === 'wc' ? Math.PI / 2 : spot.id === 'fika' ? -Math.PI / 2 : 0;
 		if (spot.id === 'ceiling') this.body.root.rotation.set(0, 0, Math.PI);
 		this.basePose();
 		scene.add(this.body.root);
@@ -66,21 +67,24 @@ export class Colleague {
 	get pos() { return this.body.root.position; }
 	get alive() { return this.state === 'enter' || this.state === 'walk' || this.state === 'desk'; }
 	get hittable() { return this.visible && this.state !== 'gone' && this.state !== 'launch'; }
+	/** Not supposed to be hit. */
+	get friendly() { return !!ACTS[this.act].friendly && !this.finale; }
+	/** A boss who stands there and looks. */
+	get watching() { return this.act === 'boss' && !this.finale && this.state === 'desk'; }
 	get upsideDown() { return this.spot.id === 'ceiling'; }
 
 	private aisle(): THREE.Vector3 | undefined {
 		switch (this.spot.id) {
-			case 'hall': return V(-1.2, 0, -5.5);
+			case 'shop': return V(-1.2, 0, -5.5);
 			case 'wc': return V(-1.25, 0, -5.3);
-			case 'kitchen': return V(1.3, 0, -5.2);
-			case 'lift': return V(1.3, 0, -5.5);
+			case 'fika': return V(1.3, 0, -5.2);
+			case 'stock': return V(1.3, 0, -5.5);
 			default: return undefined;
 		}
 	}
 
 	private basePose() {
-		const id = this.person.id;
-		this.body.pose = this.upsideDown ? 'dangle' : id === 'birgitta' && this.body.tray ? 'tray' : id === 'jessica' ? 'phone' : this.finale && this.hits > 0 ? 'rage' : 'walk';
+		this.body.pose = this.upsideDown ? 'dangle' : this.body.tray ? 'tray' : this.act === 'run' ? 'phone' : this.finale && this.hits > 0 ? 'rage' : 'walk';
 	}
 
 	private go(s: State) { this.state = s; this.t = 0; }
@@ -171,15 +175,15 @@ export class Colleague {
 				if (isDoor) spot.want = 1;
 				if (!this.visible) this.visible = isDoor ? spot.open > 0.4 : this.pos.y > -0.62;
 				if (isDoor && spot.open < 0.7 && spot.id !== 'ceiling') { b.stride = damp(b.stride, 0, 8, dt); break; }
-				if (this.step(this.route[0], spot.id === 'ceiling' ? 2.3 : this.route[0].y !== this.pos.y ? 2.6 : this.person.speed * this.speedUp, dt)) {
+				if (this.step(this.route[0], spot.id === 'ceiling' ? 2.3 : this.route[0].y !== this.pos.y ? 2.6 : this.speed * this.speedUp, dt)) {
 					this.route.shift();
 					if (!this.route.length) this.arrive(); else this.go('walk');
 				}
 				break;
 			case 'walk':
 				if (this.t < 0.5 && isDoor) spot.want = 1;
-				b.lean = clamp((this.person.speed * this.speedUp - 1.2) * 0.13, 0, 0.26);
-				if (this.step(this.route[0], this.person.speed * this.speedUp, dt)) {
+				b.lean = clamp((this.speed * this.speedUp - 1.2) * 0.13, 0, 0.26);
+				if (this.step(this.route[0], this.speed * this.speedUp, dt)) {
 					this.route.shift();
 					if (!this.route.length) this.arrive();
 				}
@@ -210,7 +214,7 @@ export class Colleague {
 					if (last && spot.open < 0.65 && spot.id !== 'ceiling' && !this.exiting) { b.stride = damp(b.stride, 0, 8, dt); break; }
 					if (last) this.exiting = true;
 				}
-				const speed = this.hurt ? (vertical ? 0.62 : 0.82) : Math.max(1.1, this.person.speed);
+				const speed = this.hurt ? (vertical ? 0.62 : 0.82) : Math.max(1.1, this.speed);
 				if (this.step(target, speed * (this.hurt ? 1 : this.speedUp), dt, this.hurt ? 0.4 : 0)) {
 					this.route.shift();
 					if (!this.route.length) { this.go('gone'); this.visible = false; }
@@ -235,7 +239,7 @@ export class Colleague {
 			const want = Math.atan2(cam.position.x - this.pos.x, cam.position.z - this.pos.z) - b.root.rotation.y;
 			b.lookYaw = clamp(Math.atan2(Math.sin(want), Math.cos(want)), -0.9, 0.9);
 			const dist = Math.hypot(cam.position.x - this.pos.x, cam.position.z - this.pos.z);
-			b.lookPitch = clamp(Math.atan2(1.62 * this.person.look.height - cam.position.y, dist), -0.4, 0.4);
+			b.lookPitch = clamp(Math.atan2(1.62 * this.look.height - cam.position.y, dist), -0.4, 0.4);
 		} else { b.lookYaw = 0; b.lookPitch = this.upsideDown ? 0.1 : 0; }
 		b.update(dt, cam);
 	}
@@ -248,17 +252,19 @@ export class Colleague {
 	/** After losing the helmet: pick up where they left off. */
 	recover() { this.go(this.route.length ? 'walk' : 'desk'); this.body.mood = 'idle'; this.basePose(); }
 
+	/** Another question, for when the first one got no answer. */
+	nag() { return pick(nags(this.look.voice)); }
+
 	dispose() { this.body.dispose(); }
 }
 
 const lerpStride = (speed: number) => Math.PI / clamp(0.52 + speed * 0.14, 0.6, 1.05);
 
-export function freeSlot(taken: Set<number>, spot: Spot, short = false): number {
+export function freeSlot(taken: Set<number>, spot: Spot): number {
 	if (spot.id === 'desk') return taken.has(3) ? taken.has(4) ? -1 : 4 : 3;
 	if (spot.id === 'ceiling') return 9;
 	const x = spot.path[spot.path.length - 1].x * 0.35;
-	// Short people would vanish behind the monitor on the left.
-	const open = SLOTS.map((_, i) => i).filter(i => !taken.has(i) && !(short && i < 2));
+	const open = SLOTS.map((_, i) => i).filter(i => !taken.has(i));
 	if (!open.length) return -1;
 	open.sort((a, b) => Math.abs(SLOTS[a] - x) - Math.abs(SLOTS[b] - x));
 	return pick(open.slice(0, 2));

@@ -63,7 +63,9 @@ export class Hud {
 		this.live.setAttribute('aria-live', 'polite');
 	}
 
-	setFaces(c: HTMLCanvasElement[]) { this.faces = c; }
+	setFaces(c: HTMLCanvasElement[]) { this.faces = c; this.lastFace = -1; }
+	/** For screen readers only. */
+	announce(text: string) { this.live.textContent = text; }
 	show(on: boolean) { this.root.hidden = !on; if (!on) this.clear(); }
 	/** Height of the status bar in CSS pixels. */
 	get height() { return this.root.hidden ? 0 : this.root.offsetHeight; }
@@ -130,9 +132,11 @@ export class Hud {
 		if (this.bannerLeft > 0 && (this.bannerLeft -= dt) <= 0) this.bannerEl.className = 'banner';
 	}
 
-	bubble(who: object, text: string, at: () => THREE.Vector3, secs: number, kind = '') {
+	bubble(who: object, name: string, text: string, at: () => THREE.Vector3, secs: number, kind = '') {
 		this.unbubble(who);
-		const e = el('div', `bubble ${kind}`, this.layer, text);
+		const e = el('div', `bubble ${kind}`, this.layer);
+		el('b', '', e, name);
+		e.append(text);
 		e.style.transform = 'translate(-999px, 0)';
 		this.bubbles.set(who, { e, at, left: secs, below: kind.includes('below') });
 	}
@@ -142,7 +146,7 @@ export class Hud {
 		const v = p.clone().project(cam), e = el('div', `pop ${kind}`, this.layer);
 		el('b', '', e, text).dataset.t = text;
 		if (sub) el('span', '', e, sub);
-		const x = clamp((v.x * 0.5 + 0.5) * innerWidth, 130, innerWidth - 130), y = clamp((-v.y * 0.5 + 0.5) * innerHeight, innerHeight * 0.17, innerHeight * 0.72);
+		const half = Math.min(innerWidth / 2, e.offsetWidth * 0.56 + 14), x = clamp((v.x * 0.5 + 0.5) * innerWidth, half, innerWidth - half), y = clamp((-v.y * 0.5 + 0.5) * innerHeight, innerHeight * 0.17, innerHeight * 0.72);
 		e.style.left = `${x}px`; e.style.top = `${y}px`;
 		e.style.setProperty('--tilt', `${(Math.random() - 0.5) * 16}deg`);
 		setTimeout(() => e.remove(), 1000);
